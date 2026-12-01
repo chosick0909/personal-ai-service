@@ -996,9 +996,12 @@ export function AppStateProvider({ children }) {
       throw new Error('이메일과 비밀번호를 입력하세요.')
     }
 
+    // The name typed here is kept with the sign-up itself: with email confirmation on, nothing after this runs
+    // until the member comes back, and the name was lost. The 이름·전화번호 step starts from it.
     const { data, error } = await supabase.auth.signUp({
       email: normalizedLoginId,
       password: normalizedPassword,
+      ...(accountName.trim() ? { options: { data: { display_name: accountName.trim().slice(0, 30) } } } : {}),
     })
 
     if (error) {

@@ -23,6 +23,8 @@ import {
 import './brand.css'
 import LandingScreen from './screens/LandingScreen'
 import CreatorAccessGate from './components/CreatorAccessGate'
+import MemberProfileGate from './components/MemberProfileGate'
+import { memberProfileKnown } from './lib/memberProfile'
 import { FABRIC_DARK_BACKGROUND } from './styles/fabricBackground'
 import { AppStateProvider, useAppState } from './store/AppState'
 import { isCreatorStudioPath } from './lib/creatorRoutes'
@@ -3660,8 +3662,11 @@ function StudioShell() {
     isEntitlementReady,
     refreshEntitlement,
     logout,
+    currentUser,
   } = useAppState()
   const isCreatorStudio = activeToolPage === 'creator-tools' || activeToolPage === 'studio'
+  // 이름·전화번호: the member this visit has already asked (or found answered).
+  const [profileUser, setProfileUser] = useState(null)
   const forcedEntitlementRefreshKeyRef = useRef('')
   // Back from Google sign-in on the studio's first page: reopen the studio page the visitor had open.
   useEffect(() => {
@@ -3714,6 +3719,12 @@ function StudioShell() {
 
   if (!isLoggedIn) {
     return <LoginScreen returnTo={/^\/studio\/?$/.test(window.location.pathname) && window.location.search ? `/studio${window.location.search}` : ''} />
+  }
+
+  // Before the coupon and the studio: a member who has not given a name and phone number yet is asked once.
+  const memberId = currentUser?.id || ''
+  if (profileUser !== memberId && !memberProfileKnown(memberId)) {
+    return <MemberProfileGate key={memberId} user={currentUser} onDone={() => setProfileUser(memberId)} onLogout={logout} />
   }
 
   if (!isCreatorStudio && entitlementStatus?.error && !entitlementStatus?.hasAccess) {

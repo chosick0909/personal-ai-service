@@ -15,6 +15,7 @@ import { catalogQualityEligible, instagramPostUrl } from './reference-quality.js
 import { referencePlayback } from './reference-playback.js'
 import { registerSuccessReelRoutes, successReelsEnabled } from './success-reels-routes.js'
 import { registerStudioRoutes } from './studio/routes.js'
+import { registerMemberProfileRoutes } from './member-profile.js'
 import { studio2Enabled, carouselMakerEnabled } from './studio/access.js'
 import { planContextFor } from './studio/plan-context.js'
 
@@ -39,6 +40,8 @@ export function createCreatorRouter() {
     req.creatorCoupon = await assertCreatorAccess(req)
     next()
   }))
+  // Asked before the coupon: its path is outside the ones the coupon check above guards.
+  registerMemberProfileRoutes(router)
   registerSuccessReelRoutes(router)
   registerStudioRoutes(router)
   router.get('/creator-tools/access', (req, res) => {
