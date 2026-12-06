@@ -622,7 +622,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
             <div><span>자막</span><strong>{draft.frame ? '편집 틀' : draft.style.burnIn ? SUBTITLE_PRESETS[draft.style.preset].label : '입히지 않음(파일만)'}</strong></div>
           </div>
           {problem && <div className="st-error" role="alert">{problem}. 고친 다음 영상을 만들 수 있어요.</div>}
-          {busy ? <div className="st-ve-note"><strong><LoaderCircle size={16} className="st-spin" /> 영상을 만드는 중이에요</strong><p>1~3분 걸려요. 다른 화면을 봐도 계속 만들어져요.</p></div>
+          {busy ? <div className="st-ve-note"><strong><LoaderCircle size={16} className="st-spin" /> 영상을 만드는 중이에요</strong><p>{draft.frame ? '편집 틀을 입힌 영상은 영상 길이의 두세 배쯤 걸려요 (2분 영상이면 5분쯤).' : '1~3분 걸려요.'} 다른 화면을 봐도 계속 만들어져요.</p></div>
             : render?.status === 'failed' ? <div className="st-error" role="alert">{render.error?.message || '영상을 만들지 못했어요. 다시 시도해주세요.'}</div> : null}
           {(media.videoUrl || media.downloadUrl) && saveState === 'saved' && !busy && <>
             <a className="st-btn st-btn-primary st-btn-lg" href={media.videoUrl || media.downloadUrl} download><Download size={20} />완성 영상 받기</a>
