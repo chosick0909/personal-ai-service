@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { AppError } from '../lib/errors.js'
 import { CREATOR_CATEGORIES, REFERENCE_CATEGORIES } from './categories.js'
 import { isDemoUser } from './demo-access.js'
+import { frameById, cleanDecor } from '../../../shared/infotext/index.mjs'
 
 export const MAX_BYTES = 300 * 1024 * 1024
 export const KINDS = ['reference-accounts', 'trend-keywords', 'import-link', 'media-analyze', 'media-render']
@@ -125,8 +126,19 @@ export function validateManifest(input, original, duration) {
     if (!style || !['outline','box','compact'].includes(style.preset) || typeof style.burnIn !== 'boolean') fail('INVALID_SUBTITLE_STYLE', '자막 스타일을 다시 선택해주세요.')
     subtitleStyle = { preset: style.preset, burnIn: style.burnIn }
   } else subtitleStyle = original.subtitleStyle
-  return { ...(subtitleStyle ? { subtitleStyle } : {}), ...(original.hookDiagnosis ? { hookDiagnosis: original.hookDiagnosis } : {}), cuts, subtitles, words: original.words || [], ...(clips ? { clips } : {}) }
+  // 편집 틀: the frame the finished video is drawn with, and its words besides the subtitles. A page that does not know
+  // frames (an older tab) says nothing and the saved one stays; null takes the frame off.
+  let infotext = original.infotext
+  if (input.infotext === null) infotext = undefined
+  else if (input.infotext !== undefined) {
+    if (!frameById(input.infotext?.frame)) fail('INVALID_FRAME', '편집 틀을 다시 골라주세요.')
+    infotext = { frame: input.infotext.frame, decor: cleanDecor(input.infotext.decor, duration) }
+  }
+  return { ...(infotext ? { infotext } : {}), ...(subtitleStyle ? { subtitleStyle } : {}), ...(original.hookDiagnosis ? { hookDiagnosis: original.hookDiagnosis } : {}), cuts, subtitles, words: original.words || [], ...(clips ? { clips } : {}) }
 }
+// The part of a saved edit the page gets back.
+export const publicManifest = m => ({ ...(m.hookDiagnosis ? { hookDiagnosis: m.hookDiagnosis } : {}), ...(m.subtitleStyle ? { subtitleStyle: m.subtitleStyle } : {}), ...(m.infotext ? { infotext: m.infotext } : {}),
+  words: m.words || [], cuts: m.cuts, subtitles: m.subtitles, ...(m.clips ? { clips: m.clips } : {}) })
 export function keepRanges(duration, cuts) {
   let cursor = 0
   const kept = []

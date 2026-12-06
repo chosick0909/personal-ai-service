@@ -55,6 +55,8 @@ export const studio = {
   saveMedia: (id, revision, manifest) => creatorRequest(`/media-projects/${id}/edit-manifest`, { method: 'PATCH', body: { revision, manifest } }),
   renderMedia: (id, revision) => creatorRequest(`/media-projects/${id}/render`, { method: 'POST', body: { confirmed: true, revision } }),
   fixSubtitles: (id, planId) => creatorRequest(`/creator-tools/studio/media/${id}/fix-subtitles`, { method: 'POST', body: { planId } }),
+  // 편집 틀: 훅ai writes the frame's words for this video (one video a day); the frames themselves are free.
+  frameQuota: id => creatorRequest(`/creator-tools/studio/media/${id}/frame-quota`),
 }
 
 export function compactCount(value) {
@@ -87,6 +89,8 @@ async function slowRequest(path, options, fallback) {
 }
 export const draftSheet = id => slowRequest(`/creator-tools/studio/sessions/${id}/sheet/draft`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, '정리할 글을 만들지 못했어요.')
 export const makeSheet = (id, sheet) => slowRequest(`/creator-tools/studio/sessions/${id}/sheet`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheet }) }, '총정리 이미지를 만들지 못했어요.')
+// 훅ai reads the whole video's subtitles and the frame's rules before it writes, which takes about a minute.
+export const frameWriting = (id, revision, frame) => slowRequest(`/creator-tools/studio/media/${id}/frame-writing`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, frame }) }, '훅ai가 글을 쓰지 못했어요.')
 export const generateImage = body => slowRequest('/creator-tools/studio/images/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, '이미지를 만들지 못했어요.')
 // A photo is shrunk in the browser before it is sent (long side 2,160px, plus a small preview): phone originals are
 // several megabytes each, and a slide is only 1,080px wide.

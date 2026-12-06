@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { Play, Pause, Undo2, Redo2, Scissors, Captions, Download, Sparkles, LoaderCircle, Check, RotateCcw, Wand2, ArrowLeft, Film, Trash2, Copy, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Plus, Merge, ArrowLeftToLine, ArrowRightToLine } from 'lucide-react'
 import { SUBTITLE_PRESETS, captionWords, groupSubtitles, splitSubtitle, wordBoundaries } from '../../../../shared/subtitle-layout.mjs'
 import { CreatorSubtitleOverlay } from '../../components/CreatorSubtitleControls'
@@ -6,12 +6,16 @@ import { MIN_CLIP, durationOf, editHistory, locateTime, projectCaptions, splitCl
 import { subtractSourceRanges } from '../../lib/sourceCuts'
 import { diagnoseTempo } from '../../lib/tempoDiagnosis'
 import '../../components/DemoVideoEditor.css'
+import { plainText } from '../../../../shared/infotext/plan.mjs'
 import { useStudio } from '../context'
 import { studio } from '../api'
 
 // One video, edited the way CapCut does it: a player, a timeline underneath (video clips and subtitles you can select,
 // split, trim, drag, reorder and duplicate), and beside them 훅ai's feedback, cutting by sentence, subtitles and export.
 // The edit is a list of clips in source time, played one after another; subtitles stay in source time and follow the clips.
+// 편집 틀 (its drawing code is large, so it loads only for a student who has the feature and opens it).
+const FramePanel = lazy(() => import('./EditFrames'))
+const FrameCanvas = lazy(() => import('./EditFrames').then(m => ({ default: m.FrameCanvas })))
 const AREA = { hook: '첫 3초', flow: '흐름', subtitles: '자막 읽기', information: '정보 전달', cta: '마무리' }
 const STEPS = [['feedback', '훅ai 피드백', Sparkles], ['cut', '문장 빼기', Scissors], ['subtitles', '자막', Captions], ['export', '영상 받기', Download]]
 const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8]
@@ -81,6 +85,8 @@ function initialDraft(media) {
     clips,
     subtitles: (m.subtitles || []).map(c => ({ id: c.id, start: c.start, end: c.end, text: c.text })),
     style: { preset: m.subtitleStyle?.preset || 'outline', burnIn: m.subtitleStyle?.burnIn !== false },
+    // 편집 틀: the frame and the words written for it (title, cards, closing…); the subtitles carry its emphasis marks.
+    frame: m.infotext?.frame ? { id: m.infotext.frame, decor: m.infotext.decor || {} } : null,
     duration,
   }
 }
@@ -105,7 +111,7 @@ function KeepNotice({ expiresAt }) {
 }
 
 export default function VideoProject({ job }) {
-  const { go, toast } = useStudio()
+  const { go, toast, features } = useStudio()
   const projectId = job.result?.projectId || job.projectId
   const feedback = job.result?.feedback || null
   const [media, setMedia] = useState(null)
@@ -113,10 +119,10 @@ export default function VideoProject({ job }) {
   useEffect(() => { studio.media(projectId).then(setMedia).catch(e => setError(e.message)) }, [projectId])
   if (error) return <div className="st-error" role="alert">{error}</div>
   if (!media) return <p className="st-muted">영상을 불러오는 중…</p>
-  return <Editor key={media.id} media={media} setMedia={setMedia} feedback={feedback} plan={job.plan} go={go} toast={toast} />
+  return <Editor key={media.id} media={media} setMedia={setMedia} feedback={feedback} plan={job.plan} go={go} toast={toast} canFrames={Boolean(features?.editFrames)} />
 }
 
-function Editor({ media, setMedia, feedback, plan, go, toast }) {
+function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const cuts = useMemo(() => media.manifest.cuts || [], [media.manifest.cuts])
   const words = useMemo(() => media.manifest.words || [], [media.manifest.words])
   const [history, dispatch] = useReducer(editHistory, media, m => ({ past: [], present: initialDraft(m), future: [] }))
@@ -206,7 +212,8 @@ function Editor({ media, setMedia, feedback, plan, go, toast }) {
 
   // ---- autosave the edit to the project (the server re-validates every clip and subtitle) ----
   const manifestOf = d => ({ cuts: cuts.map(c => ({ id: c.id, enabled: false })), subtitles: d.subtitles.map(({ start, end, text }) => ({ start, end, text: text.trim() })),
-    clips: d.clips.map(c => ({ id: c.id, start: ms(c.start), end: Math.min(ms(c.end), d.duration) })), subtitleStyle: d.style })
+    clips: d.clips.map(c => ({ id: c.id, start: ms(c.start), end: Math.min(ms(c.end), d.duration) })), subtitleStyle: d.style,
+    ...(canFrames || d.frame ? { infotext: d.frame ? { frame: d.frame.id, decor: d.frame.decor } : null } : {}) })
   const first = useRef(true)
   const pending = useRef(null)
   const saveNow = useCallback(async (d = history.present) => {
@@ -351,7 +358,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast }) {
     return () => clearTimeout(timer)
   }, [render, media.id, setMedia])
   const downloadSrt = () => {
-    const url = URL.createObjectURL(new Blob([toSrt(outCues)], { type: 'text/plain;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([toSrt(draft.frame ? outCues.map(c => ({ ...c, text: plainText(c.text) })) : outCues)], { type: 'text/plain;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = `${media.originalName.replace(/\.[^.]+$/, '')}-자막.srt`; a.click(); URL.revokeObjectURL(url)
   }
 
@@ -448,7 +455,9 @@ function Editor({ media, setMedia, feedback, plan, go, toast }) {
       <div className="st-ve-player">
         <div className="st-ve-stage">
           {media.previewUrl ? <video ref={video} src={media.previewUrl} playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle} /> : <div className="st-ve-expired"><Film size={32} />원본 보관 기간(24시간)이 지나 미리보기를 볼 수 없어요. 자막 파일은 받을 수 있어요.</div>}
-          {media.previewUrl && <CreatorSubtitleOverlay videoRef={video} cue={cue} preset={draft.style.preset} />}
+          {media.previewUrl && (draft.frame
+            ? <Suspense fallback={null}><FrameCanvas videoRef={video} frame={draft.frame.id} decor={draft.frame.decor} cues={outCues} clips={clips} pos={pos} total={total} /></Suspense>
+            : <CreatorSubtitleOverlay videoRef={video} cue={cue} preset={draft.style.preset} />)}
         </div>
       </div>
 
@@ -493,14 +502,16 @@ function Editor({ media, setMedia, feedback, plan, go, toast }) {
           <ol className="st-ve-lines">{draft.subtitles.map(c => { const off = offIds.has(c.id); const hint = suggestRemove.some(s => overlaps(s, c))
             return <li key={c.id} className={`${off ? 'is-off' : ''}${cue?.id === c.id ? ' is-now' : ''}`}>
               <button type="button" className="st-ve-time" onClick={() => listen(c.start, c.end)} aria-label={`${timeLabel(c.start)} 부분 듣기`}><Play size={13} />{timeLabel(c.start)}</button>
-              <span className="st-ve-text">{c.text}{hint && !off && <em>훅ai: 반복이라 빼도 돼요</em>}</span>
+              <span className="st-ve-text">{draft.frame ? plainText(c.text) : c.text}{hint && !off && <em>훅ai: 반복이라 빼도 돼요</em>}</span>
               <button type="button" className={`st-btn st-btn-sm${off ? '' : ' st-ve-cut'}`} onClick={() => toggleCue(c)}>{off ? '되살리기' : '빼기'}</button>
             </li> })}</ol>
         </div>}
 
         {step === 'subtitles' && <div className="st-stack">
-          <div className="st-ve-styles">{Object.entries(SUBTITLE_PRESETS).map(([id, p]) => <button type="button" key={id} aria-pressed={draft.style.preset === id} onClick={() => edit(d => ({ style: { ...d.style, preset: id } }))}><span className={`st-ve-swatch st-ve-swatch-${id}`}><i>가나다</i></span>{p.label}</button>)}</div>
-          <label className="st-ve-consent"><input type="checkbox" checked={draft.style.burnIn} onChange={e => edit(d => ({ style: { ...d.style, burnIn: e.target.checked } }))} />완성 영상에 자막을 입혀서 만들기</label>
+          <div className="st-ve-styles">{Object.entries(SUBTITLE_PRESETS).map(([id, p]) => <button type="button" key={id} aria-pressed={!draft.frame && draft.style.preset === id} onClick={() => edit(d => ({ style: { ...d.style, preset: id }, ...(d.frame ? { frame: null, subtitles: d.subtitles.map(c => ({ ...c, text: plainText(c.text) })) } : {}) }))}><span className={`st-ve-swatch st-ve-swatch-${id}`}><i>가나다</i></span>{p.label}</button>)}</div>
+          {canFrames && <Suspense fallback={<p className="st-muted st-small">편집 틀을 불러오는 중…</p>}><FramePanel media={media} draft={draft} edit={edit} words={words} videoRef={video} pos={pos} toast={toast}
+            save={() => { clearTimeout(pending.current); return saveNow(draft) }} /></Suspense>}
+          {!draft.frame && <label className="st-ve-consent"><input type="checkbox" checked={draft.style.burnIn} onChange={e => edit(d => ({ style: { ...d.style, burnIn: e.target.checked } }))} />완성 영상에 자막을 입혀서 만들기</label>}
           <div className="st-ve-tools">
             {plan?.id && <button type="button" className="st-btn st-btn-sm st-btn-soft" disabled={fixing} onClick={fixWithPlan}>{fixing ? <><LoaderCircle size={15} className="st-spin" />대본과 비교하는 중…</> : <><Wand2 size={15} />기획안 대본으로 오타 고치기</>}</button>}
             <button type="button" className="st-btn st-btn-sm" onClick={shorten}><Scissors size={15} />짧은 자막으로 나누기</button>
@@ -517,7 +528,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast }) {
           <div className="st-ve-summary">
             <div><span>영상 길이</span><strong>{timeLabel(draft.duration)} → {timeLabel(total)}</strong></div>
             <div><span>뺀 말</span><strong>{offIds.size}곳 · 조각 {draft.clips.length}개</strong></div>
-            <div><span>자막</span><strong>{draft.style.burnIn ? SUBTITLE_PRESETS[draft.style.preset].label : '입히지 않음(파일만)'}</strong></div>
+            <div><span>자막</span><strong>{draft.frame ? '편집 틀' : draft.style.burnIn ? SUBTITLE_PRESETS[draft.style.preset].label : '입히지 않음(파일만)'}</strong></div>
           </div>
           {problem && <div className="st-error" role="alert">{problem}. 고친 다음 영상을 만들 수 있어요.</div>}
           {busy ? <div className="st-ve-note"><strong><LoaderCircle size={16} className="st-spin" /> 영상을 만드는 중이에요</strong><p>1~3분 걸려요. 다른 화면을 봐도 계속 만들어져요.</p></div>
@@ -560,7 +571,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast }) {
             </div>)}</div>
             <div className="st-tl-track st-tl-subs" aria-label="자막 트랙">{outCues.map((c, i) => <div key={`${c.id}-${i}`} role="button" tabIndex={0} aria-label={`자막: ${c.text}`} aria-pressed={selCue?.id === c.id}
               className={`st-tl-cue${selCue?.id === c.id ? ' is-sel' : ''}`} style={{ left: PAD + c.start * pps, width: Math.max(4, (c.end - c.start) * pps) }} onPointerDown={e => pickCue(e, c)} onKeyDown={e => e.key === 'Enter' && setSel({ kind: 'cue', id: c.id })}>
-              <span>{c.text}</span>
+              <span>{draft.frame ? plainText(c.text) : c.text}</span>
               {selCue?.id === c.id && <><i className="st-tl-grip is-start" aria-hidden="true" onPointerDown={e => dragEdge(e, 'cue', selCue, 'start')} /><i className="st-tl-grip is-end" aria-hidden="true" onPointerDown={e => dragEdge(e, 'cue', selCue, 'end')} /></>}
             </div>)}</div>
             <div className="st-tl-head" style={{ left: PAD + pos * pps }} aria-hidden="true" />

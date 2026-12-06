@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { randomUUID } from 'node:crypto'
 import { asyncHandler } from '../lib/errors.js'
 import { assertUsageAllowed } from '../lib/entitlements.js'
-import { KINDS, MAX_BYTES, featureEnabled, fail, normalizeBrief, normalizeInstagramUrl, stableHash, textInput, username, uuid, validateManifest, mediaUploadDisposition, mediaUploadPurpose } from './domain.js'
+import { KINDS, MAX_BYTES, featureEnabled, fail, normalizeBrief, normalizeInstagramUrl, stableHash, textInput, username, uuid, validateManifest, publicManifest, mediaUploadDisposition, mediaUploadPurpose } from './domain.js'
 import { database, query, ownedJob, ownedMedia, createJob, publicJob, BUCKET, OUTPUT_BUCKET, signedDownload } from './store.js'
 import { TRANSCRIPT_METHOD } from '../lib/video-subtitle-transcript.js'
 
@@ -16,7 +16,7 @@ import { referencePlayback } from './reference-playback.js'
 import { registerSuccessReelRoutes, successReelsEnabled } from './success-reels-routes.js'
 import { registerStudioRoutes } from './studio/routes.js'
 import { registerMemberProfileRoutes } from './member-profile.js'
-import { studio2Enabled, carouselMakerEnabled } from './studio/access.js'
+import { studio2Enabled, carouselMakerEnabled, editFramesEnabled } from './studio/access.js'
 import { planContextFor } from './studio/plan-context.js'
 
 // A direct, download-named link to the finished MP4 (older renders only have the ZIP, so a missing file gives null).
@@ -88,7 +88,7 @@ export function createCreatorRouter() {
   }
   router.get('/creator-tools/capabilities', asyncHandler(async (req, res) => {
     const features = { ...Object.fromEntries(KINDS.map((kind) => [kind, featureEnabled(kind, req.auth.userId)])),
-      'success-reels': successReelsEnabled(req.auth.userId), studio2: studio2Enabled(req.auth.userId), carouselMaker: carouselMakerEnabled(req.auth.userId) }
+      'success-reels': successReelsEnabled(req.auth.userId), studio2: studio2Enabled(req.auth.userId), carouselMaker: carouselMakerEnabled(req.auth.userId), editFrames: editFramesEnabled(req.auth.userId) }
     res.json({ features, categories: CREATOR_CATEGORIES, successReelCategories: SUCCESS_REEL_CATEGORIES, referenceCategories: REFERENCE_CATEGORIES, trendCategories: REFERENCE_CATEGORIES, limits: { maxVideoBytes: MAX_BYTES, maxVideoSeconds: 300 },
       readiness: {
         'reference-accounts': { ready: Boolean(process.env.BRIGHT_DATA_API_KEY && process.env.BRIGHT_DATA_SERP_ZONE && process.env.OPENAI_API_KEY && process.env.CREATOR_REDIS_URL), message: '공개 계정 검색·프로필 조회 서비스 미연결입니다. 공급자 연결 후 사용할 수 있습니다.' },
@@ -268,7 +268,7 @@ export function createCreatorRouter() {
     const db = database(), media = await ownedMedia(db, uuid(req.params.id), req.auth.userId)
     const job = media.job_id ? await ownedJob(db, media.job_id, req.auth.userId) : null
     res.json({ id: media.id, originalName: media.original_name, status: media.status, durationSeconds: media.duration_seconds,
-      revision: media.revision, manifest: { ...(media.manifest.hookDiagnosis ? { hookDiagnosis: media.manifest.hookDiagnosis } : {}), ...(media.manifest.subtitleStyle ? { subtitleStyle: media.manifest.subtitleStyle } : {}), words: media.manifest.words || [], cuts: media.manifest.cuts, subtitles: media.manifest.subtitles, ...(media.manifest.clips ? { clips: media.manifest.clips } : {}) },
+      revision: media.revision, manifest: publicManifest(media.manifest),
       previewUrl: Date.parse(media.original_expires_at) > Date.now() ? await signedDownload(db, media.preview_path) : null,
       downloadUrl: Date.parse(media.output_expires_at) > Date.now() && !media.output_deleted_at && media.output_path?.endsWith(`output-${media.revision}.zip`) ? await signedDownload(db, media.output_path, OUTPUT_BUCKET) : null,
       videoUrl: Date.parse(media.output_expires_at) > Date.now() && !media.output_deleted_at && media.output_path?.endsWith(`output-${media.revision}.zip`) ? await signedVideo(db, media.output_path.replace(/\.zip$/, '.mp4'), media.original_name) : null,
@@ -284,7 +284,7 @@ export function createCreatorRouter() {
     const row = await query(db.from('creator_media_projects').update({ manifest, revision: media.revision + 1 })
       .eq('id', media.id).eq('revision', media.revision).select('revision').maybeSingle())
     if (!row) fail('EDIT_CONFLICT', '편집 내용이 변경되었습니다. 다시 불러와주세요.', 409)
-    res.json({ revision: row.revision, manifest: { ...(manifest.hookDiagnosis ? { hookDiagnosis: manifest.hookDiagnosis } : {}), ...(manifest.subtitleStyle ? { subtitleStyle: manifest.subtitleStyle } : {}), words: manifest.words || [], cuts: manifest.cuts, subtitles: manifest.subtitles, ...(manifest.clips ? { clips: manifest.clips } : {}) } })
+    res.json({ revision: row.revision, manifest: publicManifest(manifest) })
   }))
   router.post('/media-projects/:id/render', asyncHandler(async (req, res) => {
     enabled(req, 'media-render')

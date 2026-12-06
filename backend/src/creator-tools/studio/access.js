@@ -26,3 +26,13 @@ export function carouselMakerEnabled(userId, env = process.env) {
   const listed = value.split(',').map(id => id.trim()).filter(Boolean)
   return [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
 }
+
+// 편집 틀 (the 108 subtitle·infographic frames in 영상 편집) starts the same way: 지영's account, the client's trial
+// accounts and the accounts listed in CREATOR_EDIT_FRAMES_IDS; 'all' opens it to everyone who has the studio.
+export function editFramesEnabled(userId, env = process.env) {
+  if (isDemoUser(userId)) return true
+  const value = String(env.CREATOR_EDIT_FRAMES_IDS || '').trim()
+  if (value === 'all') return studio2Enabled(userId, env)
+  const listed = value.split(',').map(id => id.trim()).filter(Boolean)
+  return [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
+}

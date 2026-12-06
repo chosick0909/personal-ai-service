@@ -31,6 +31,7 @@ import { createDemoLink, refreshDemoUsers, startDemoRefresh } from '../demo-link
 import { ideaReply } from './ideas.js'
 import { extractSupportingMaterials } from '../../lib/supporting-materials.js'
 import { registerCarouselRoutes } from './carousel-routes.js'
+import { registerEditFrameRoutes } from './edit-frames.js'
 import { normalizeCarouselSources, applyCarouselPatch, applyCarouselProposal, companionPlan } from './carousel.js'
 import { designImages } from './carousel-images.js'
 
@@ -111,6 +112,7 @@ export const linkUnread = (row, youtube = false) => youtube ? !row.source_path
 
 export function registerStudioRoutes(router) {
   registerCarouselRoutes(router, deps)
+  registerEditFrameRoutes(router, deps)
   const enabled = req => { if (!studio2Enabled(req.auth.userId)) fail('FEATURE_DISABLED', '아직 공개되지 않은 기능입니다.', 404) }
   const owned = async (req, select = '*') => {
     const row = await query(database().from('studio_sessions').select(select).eq('id', uuid(req.params.id)).eq('user_id', req.auth.userId).maybeSingle())
