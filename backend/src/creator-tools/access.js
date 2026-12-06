@@ -42,8 +42,10 @@ export async function reelScopeFor(db, userId, now = Date.now()) {
   let scope = null
   if (ids.length && !ids.includes(null)) {
     const coupons = await db.from('coupons').select('id,reel_accounts').in('id', ids)
-    // 42703: the column is not there yet (the migration has not run), so no coupon can carry a limit.
-    if (coupons.error && coupons.error.code !== '42703') fail('CREATOR_ACCESS_UNAVAILABLE', '쿠폰 이용기간을 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 503)
+    // The column is not there yet (the migration has not run), so no coupon can carry a limit. The database says
+    // 42703, the API in front of it PGRST204 when it answers from its own picture of the tables; either names the column.
+    const noColumn = coupons.error && (['42703', 'PGRST204'].includes(coupons.error.code) || /reel_accounts/.test(String(coupons.error.message || '')))
+    if (coupons.error && !noColumn) fail('CREATOR_ACCESS_UNAVAILABLE', '쿠폰 이용기간을 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 503)
     const rows = coupons.data || []
     if (rows.length === ids.length && rows.every(c => Array.isArray(c.reel_accounts) && c.reel_accounts.length))
       scope = [...new Set(rows.flatMap(c => c.reel_accounts.map(name => String(name).trim().toLowerCase()).filter(Boolean)))]

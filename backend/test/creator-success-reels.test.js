@@ -469,3 +469,18 @@ test('a trial coupon lists only its own accounts\' reels, until a regular grant 
   assert.deepEqual(await codes('trial-user'), ['Aaaaa1', 'Ccccc3'])
   forgetReelScopes()
 })
+
+test('before the coupon column exists nobody is limited, however the missing column is reported; any other failure stops', async () => {
+  const { forgetReelScopes, reelScopeFor } = await import('../src/creator-tools/access.js')
+  const grants = [{ coupon_id: 'c1', starts_at: '2026-01-01T00:00:00Z', ends_at: null }]
+  const dbWith = error => ({ from: table => ({ select: () => table === 'user_entitlements'
+    ? { eq: () => ({ eq: async () => ({ data: grants, error: null }) }) }
+    : { in: async () => ({ data: null, error }) } }) })
+  for (const error of [{ code: '42703', message: 'column coupons.reel_accounts does not exist' }, { code: 'PGRST204', message: 'Could not find the column' }, { code: '', message: "Could not find the 'reel_accounts' column of 'coupons' in the schema cache" }]) {
+    forgetReelScopes()
+    assert.equal(await reelScopeFor(dbWith(error), 'student'), null)
+  }
+  forgetReelScopes()
+  await assert.rejects(reelScopeFor(dbWith({ code: '57014', message: 'canceling statement due to statement timeout' }), 'student'), e => e.status === 503 || e.statusCode === 503)
+  forgetReelScopes()
+})
