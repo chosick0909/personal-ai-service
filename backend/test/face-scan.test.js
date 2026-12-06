@@ -72,6 +72,19 @@ test('a pause that keeps looking at the camera stays', () => {
   assert.deepEqual(readScan(rec).away, [])
 })
 
+test('a long silence that keeps looking at the camera is a "quiet", apart from the looks away', () => {
+  const rec = recording()
+  // The second silence (10 s ~ 12 s) is spent looking at the camera.
+  for (const s of rec.samples) if (s.t >= 10 && s.t < 12) Object.assign(s, { down: 0.01, pitch: 9, yaw: 7 })
+  const { camera, away, quiet } = readScan(rec)
+  assert.equal(camera, true)
+  assert.equal(away.length, 3)
+  assert.equal(quiet.length, 1)
+  assert.ok(quiet[0].start >= 10.1 && quiet[0].end <= 11.9 && quiet[0].end - quiet[0].start >= 1.5)
+  // Nothing is counted twice.
+  for (const q of quiet) assert.ok(!away.some(a => a.start < q.end && a.end > q.start))
+})
+
 test('closed eyes alone are not a look away', () => {
   const rec = recording()
   for (const s of rec.samples) Object.assign(s, { down: 0.7, blink: 0.8, pitch: 9, yaw: 7 })
@@ -81,7 +94,10 @@ test('closed eyes alone are not a look away', () => {
 test('no face, no reading', () => {
   const rec = recording()
   for (const s of rec.samples) s.face = false
-  assert.deepEqual(readScan(rec), { face: null, away: [] })
+  const read = readScan(rec)
+  assert.deepEqual([read.face, read.camera, read.away], [null, false, []])
+  // The long silences are still found by the sound alone (a video with no face in it).
+  assert.equal(read.quiet.length, 4)
   assert.equal(faceBox([]), null)
 })
 
@@ -124,7 +140,7 @@ test('a saved edit keeps the scan and the subtitle changes, and refuses bad ones
     scan: { face: { top: 0.2, bottom: 0.5 }, away: [{ start: 3, end: 5 }, { start: 4, end: 6 }, { start: 8, end: 8.1 }, { start: 9, end: 99 }], extra: 'x' } }
   const saved = validateManifest(input, original, 10)
   assert.deepEqual(saved.subtitleStyle, { preset: 'box', burnIn: true, size: 'large', y: 0.712 })
-  assert.deepEqual(saved.scan, { face: { top: 0.2, bottom: 0.5 }, away: [{ start: 3, end: 5 }, { start: 9, end: 10 }] })
+  assert.deepEqual(saved.scan, { face: { top: 0.2, bottom: 0.5 }, camera: false, away: [{ start: 3, end: 5 }, { start: 9, end: 10 }], quiet: [] })
   assert.deepEqual(publicManifest(saved).scan, saved.scan)
   // An older tab that knows nothing of scans or heights leaves the saved scan alone and clears nothing else.
   const older = validateManifest({ cuts: [], subtitles: input.subtitles, subtitleStyle: { preset: 'outline', burnIn: true } }, saved, 10)
@@ -134,7 +150,7 @@ test('a saved edit keeps the scan and the subtitle changes, and refuses bad ones
   assert.deepEqual(validateManifest({ ...input, subtitleStyle: { preset: 'box', burnIn: false, size: 'normal', y: null } }, original, 10).subtitleStyle, { preset: 'box', burnIn: false })
   for (const bad of [{ size: 'huge' }, { y: 0.99 }, { y: 'top' }, { y: -1 }]) assert.throws(() => validateManifest({ ...input, subtitleStyle: { preset: 'box', burnIn: true, ...bad } }, original, 10))
   assert.equal(cleanScan(null, 10), undefined)
-  assert.deepEqual(cleanScan({ face: { top: 0.9, bottom: 0.1 }, away: 'x' }, 10), { face: null, away: [] })
+  assert.deepEqual(cleanScan({ face: { top: 0.9, bottom: 0.1 }, away: 'x', camera: true, quiet: [{ start: 1, end: 3 }] }, 10), { face: null, camera: true, away: [], quiet: [{ start: 1, end: 3 }] })
 })
 
 test('a 편집 틀 keeps its subtitle off the face, takes the student\'s height, and says where it drew', async () => {

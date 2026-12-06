@@ -50,20 +50,35 @@ export function faceBox(samples) {
 // samples: [{ t, face, top, bottom, down, side, blink, pitch, yaw }] in time order (see faceScan.js).
 // level: loudness() of the same video.
 //   face: { top, bottom } — the speaker's forehead and chin as shares of the picture's height, or null (no steady face)
+//   camera: true when the speaker talks to the camera (so looking away means something)
 //   away: [{ start, end }] — quiet moments spent looking away from where they look while speaking
+//   quiet: [{ start, end }] — the other long silences (1.2 s or more by the sound itself), whatever the eyes do
 // words: the transcript's timed words, when there is one. A loud stretch with no word in it (a hand through the
 // hair, a cup put down) is not speech.
 export function readScan({ samples = [], level = null, words = [], duration = 0 }) {
-  const seen = samples.filter(s => s.face)
-  if (seen.length < 10 || seen.length < samples.length * 0.3) return { face: null, away: [] }
   const heard = speech(level)
   const said = words.filter(w => Number.isFinite(w?.start) && Number.isFinite(w?.end))
   const talk = { clear: heard.clear, ranges: said.length ? heard.ranges.filter(r => said.some(w => w.start < r.end && w.end > r.start)) : heard.ranges }
+  const length = duration || samples.at(-1)?.t || 0
+  const gaps = []
+  let cursor = 0
+  if (talk.clear) for (const r of [...talk.ranges, { start: length, end: length }]) { if (r.start - cursor >= 0.5) gaps.push({ start: cursor, end: r.start }); cursor = Math.max(cursor, r.end) }
+  // A long silence keeps a breath on each side, as the server's own silence cuts do; what a look away already takes is left out.
+  const silences = gaps.filter(g => g.end - g.start >= 1.2).map(g => ({ start: g.start + (g.start > 0 ? 0.15 : 0), end: g.end - (g.end < length ? 0.15 : 0) }))
+  const quietBeside = away => silences.flatMap(q => {
+    let pieces = [q]
+    for (const a of away) pieces = pieces.flatMap(x => a.end <= x.start || a.start >= x.end ? [x] : [{ start: x.start, end: a.start }, { start: a.end, end: x.end }])
+    return pieces.filter(x => x.end - x.start >= 0.3).map(x => ({ start: round(x.start), end: round(x.end) }))
+  })
+  const result = (face, camera, away) => ({ face, camera, away, quiet: quietBeside(away) })
+
+  const seen = samples.filter(s => s.face)
+  if (seen.length < 10 || seen.length < samples.length * 0.3) return result(null, false, [])
   const speaking = t => talk.ranges.some(r => t >= r.start - 0.05 && t <= r.end + 0.05)
   const spoken = samples.filter(s => speaking(s.t)), base = spoken.filter(s => s.face)
   const face = faceBox(base.length >= 15 ? base : seen)
   // Looking away is measured against the speaker's own habit, so it needs enough speech with the face in the picture.
-  if (!talk.clear || base.length < 15 || base.length < spoken.length * 0.5) return { face, away: [] }
+  if (!talk.clear || base.length < 15 || base.length < spoken.length * 0.5) return result(face, false, [])
 
   const home = { pitch: median(base.map(s => s.pitch)), yaw: median(base.map(s => s.yaw)), down: median(base.map(s => s.down)), side: median(base.map(s => s.side)) }
   const turn = s => Math.hypot(s.pitch - home.pitch, s.yaw - home.yaw)
@@ -72,14 +87,9 @@ export function readScan({ samples = [], level = null, words = [], duration = 0 
   // Closed eyes read as "looking down", so the eyes are only trusted while open.
   const off = s => turn(s) > limit || (s.blink < 0.4 && (s.down - home.down > 0.2 || Math.abs(s.side - home.side) > 0.25))
   // Someone who looks elsewhere through most of their speech is not talking to the camera at all: nothing to find.
-  if (base.filter(off).length > base.length * 0.4) return { face, away: [] }
+  if (base.filter(off).length > base.length * 0.4) return result(face, false, [])
 
   const step = median(samples.slice(1).map((s, i) => s.t - samples[i].t)) || 0.2
-  const length = duration || samples.at(-1).t
-  const gaps = []
-  let cursor = 0
-  for (const r of [...talk.ranges, { start: length, end: length }]) { if (r.start - cursor >= 0.5) gaps.push({ start: cursor, end: r.start }); cursor = Math.max(cursor, r.end) }
-
   const away = []
   for (const gap of gaps) {
     const inside = samples.filter(s => s.t >= gap.start && s.t <= gap.end)
@@ -99,7 +109,7 @@ export function readScan({ samples = [], level = null, words = [], duration = 0 
       if (end - start >= 0.5) away.push({ start: round(start), end: round(end) })
     }
   }
-  return { face, away }
+  return result(face, true, away)
 }
 
 // What a saved edit may carry of a scan (the page sends it; the server keeps only this shape).
@@ -107,11 +117,13 @@ export function cleanScan(raw, duration) {
   if (!raw || typeof raw !== 'object') return undefined
   const share = v => Number.isFinite(v) && v >= 0 && v <= 1
   const face = raw.face && share(raw.face.top) && share(raw.face.bottom) && raw.face.bottom - raw.face.top >= 0.02 ? { top: round(raw.face.top), bottom: round(raw.face.bottom) } : null
-  let last = 0
-  const away = (Array.isArray(raw.away) ? raw.away : []).slice(0, 300)
-    .filter(r => r && Number.isFinite(r.start) && Number.isFinite(r.end))
-    .map(r => ({ start: round(Math.max(0, r.start)), end: round(Math.min(duration, r.end)) }))
-    .sort((a, b) => a.start - b.start)
-    .filter(r => { const ok = r.start >= last && r.end - r.start >= 0.3; if (ok) last = r.end; return ok })
-  return { face, away }
+  const ranges = list => {
+    let last = 0
+    return (Array.isArray(list) ? list : []).slice(0, 300)
+      .filter(r => r && Number.isFinite(r.start) && Number.isFinite(r.end))
+      .map(r => ({ start: round(Math.max(0, r.start)), end: round(Math.min(duration, r.end)) }))
+      .sort((a, b) => a.start - b.start)
+      .filter(r => { const ok = r.start >= last && r.end - r.start >= 0.3; if (ok) last = r.end; return ok })
+  }
+  return { face, camera: raw.camera === true, away: ranges(raw.away), quiet: ranges(raw.quiet) }
 }

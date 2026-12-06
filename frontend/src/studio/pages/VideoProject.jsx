@@ -145,7 +145,6 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const total = durationOf(clips)
   const outCues = useMemo(() => projectCaptions(clips.map(c => ({ ...c, assetId: 'o' })), subtitles.map(c => ({ ...c, assetId: 'o' }))), [clips, subtitles])
   const offIds = useMemo(() => new Set(subtitles.filter(c => isOut(clips, c)).map(c => c.id)), [clips, subtitles])
-  const silenceOut = cuts.length > 0 && cuts.every(c => isOut(clips, c))
   // The page's own reading of the video: the face's place and the quiet moments spent looking at the script.
   const [scan, setScan] = useState(media.manifest.scan || null)
   const [scanning, setScanning] = useState(null)
@@ -153,6 +152,10 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const away = useMemo(() => scan?.away || [], [scan])
   const face = scan ? scan.face : firstFace
   const awayOut = away.length > 0 && away.every(r => isOut(clips, r))
+  // The long silences: read from the sound itself once the scan is in (the server's list leans on the transcript's
+  // word times, which run early), the server's list until then.
+  const silences = useMemo(() => scan?.quiet?.length ? scan.quiet : cuts, [scan, cuts])
+  const silenceOut = silences.length > 0 && silences.every(c => isOut(clips, c))
   const hookItems = media.manifest.hookDiagnosis?.items || []
   const suggestRemove = hookItems.filter(i => i.action === 'remove')
   const film = useFilmstrip(media.previewUrl, Number(media.durationSeconds))
@@ -257,12 +260,16 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
       .then(result => {
         if (stop.signal.aborted) return
         setScan(result)
-        // A video that was already finished keeps its edit; the button in 문장 빼기 is there for it.
-        if (!result.away.length || media.videoUrl || media.downloadUrl) return
-        const next = cutOut(latest.current.clips, result.away, () => newId('clip'))
+        // A video that was already finished keeps its edit; the buttons in 문장 빼기 are there for it.
+        if (media.videoUrl || media.downloadUrl) return
+        // Someone talking to the camera wants only that in the video: the looks at the script go, and the long silences with them.
+        const quiet = result.camera ? result.quiet : []
+        if (!result.away.length && !quiet.length) return
+        const next = cutOut(latest.current.clips, [...result.away, ...quiet], () => newId('clip'))
         if (!next) return
         editNow.current({ clips: next })
-        toast({ kind: 'ready', title: `대본 보는 장면 ${result.away.length}곳을 뺐어요`, body: '카메라를 보고 말하는 부분만 남겼어요. 다시 넣으려면 위의 되돌리기를 누르세요.' })
+        const what = [result.away.length ? `대본 보는 장면 ${result.away.length}곳` : '', quiet.length ? `말 없는 부분 ${quiet.length}곳` : ''].filter(Boolean).join('과 ')
+        toast({ kind: 'ready', title: `${what}을 뺐어요`, body: '카메라를 보고 말하는 부분만 남겼어요. 다시 넣으려면 위의 되돌리기를 누르세요.' })
       })
       .catch(() => {})   // no reading this time: the editor works as before, and the next visit tries again
       .finally(() => { if (!stop.signal.aborted) setScanning(null) })
@@ -324,7 +331,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const cutRanges = ranges => { const next = cutOut(draft.clips, ranges, () => newId('clip')); if (next) edit({ clips: next }); else toast({ kind: 'failed', title: '전부 뺄 수는 없어요', body: '영상이 조금은 남아야 해요.' }) }
   const toggleCue = c => offIds.has(c.id) ? edit(d => ({ clips: restore(d.clips, [c], () => newId('clip')) })) : cutRanges([c])
   const applySuggestions = () => cutRanges(draft.subtitles.filter(c => suggestRemove.some(s => overlaps(s, c))))
-  const toggleSilence = () => silenceOut ? edit(d => ({ clips: restore(d.clips, cuts, () => newId('clip')) })) : cutRanges(cuts)
+  const toggleSilence = () => silenceOut ? edit(d => ({ clips: restore(d.clips, silences, () => newId('clip')) })) : cutRanges(silences)
   const toggleAway = () => awayOut ? edit(d => ({ clips: restore(d.clips, away, () => newId('clip')) })) : cutRanges(away)
 
   // ---- the subtitle's height: automatic (off the face) until the student moves it ----
@@ -561,7 +568,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
           <div className="st-row" style={{ flexWrap: 'wrap', gap: 8 }}>
             {suggestRemove.length > 0 && <button type="button" className="st-btn st-btn-sm st-btn-soft" onClick={applySuggestions}><Wand2 size={15} />훅ai 추천대로 반복된 말 빼기</button>}
             {away.length > 0 && <button type="button" className={`st-btn st-btn-sm${awayOut ? ' st-btn-primary' : ''}`} onClick={toggleAway}>{awayOut ? <Check size={15} /> : <Scissors size={15} />}대본 보는 장면 {away.length}곳 {awayOut ? '빼는 중' : '빼기'}</button>}
-            {cuts.length > 0 && <button type="button" className={`st-btn st-btn-sm${silenceOut ? ' st-btn-primary' : ''}`} onClick={toggleSilence}>{silenceOut ? <Check size={15} /> : <Scissors size={15} />}말 없는 부분 {cuts.length}곳 {silenceOut ? '빼는 중' : '빼기'}</button>}
+            {silences.length > 0 && <button type="button" className={`st-btn st-btn-sm${silenceOut ? ' st-btn-primary' : ''}`} onClick={toggleSilence}>{silenceOut ? <Check size={15} /> : <Scissors size={15} />}말 없는 부분 {silences.length}곳 {silenceOut ? '빼는 중' : '빼기'}</button>}
             {(draft.clips.length > 1 || draft.clips[0]?.start > 0 || draft.clips[0]?.end < ms(draft.duration)) && <button type="button" className="st-btn st-btn-sm" onClick={() => edit({ clips: [{ id: newId('clip'), start: 0, end: ms(draft.duration) }] })}><RotateCcw size={15} />처음 영상으로 되돌리기</button>}
           </div>
           <ol className="st-ve-lines">{draft.subtitles.map(c => { const off = offIds.has(c.id); const hint = suggestRemove.some(s => overlaps(s, c))
@@ -590,7 +597,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
               <button type="button" disabled={subY >= SUBTITLE_Y.max - 0.001} onClick={() => nudgeY(1)}><ArrowDown size={22} />아래로</button>
               <button type="button" disabled={draft.style.y === null} onClick={() => setY(null)}><RotateCcw size={20} />처음 자리로</button>
             </div>
-            <p className="st-muted st-small">영상 위의 자막을 손으로 잡고 위아래로 끌어도 돼요. 처음에는 얼굴을 가리지 않는 자리에 놓여요.</p>
+            <p className="st-muted st-small">영상 위의 자막을 손으로 잡고 위아래로 끌어도 돼요. 처음에는 얼굴을 가리지 않는 자리에 놓여요.{draft.frame ? ' 화면을 위아래로 나눠 쓰는 일부 틀은 자막 자리가 정해져 있어 움직이지 않아요.' : ''}</p>
           </section>
           {!draft.frame && <label className="st-ve-consent"><input type="checkbox" checked={draft.style.burnIn} onChange={e => edit(d => ({ style: { ...d.style, burnIn: e.target.checked } }))} />완성 영상에 자막을 입혀서 만들기</label>}
           <section className="st-ve-adjust" aria-label="자막 고치기">
