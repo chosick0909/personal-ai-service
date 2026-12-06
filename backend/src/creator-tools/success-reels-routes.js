@@ -169,8 +169,8 @@ export function registerSuccessReelRoutes(router) {
   router.put('/creator-tools/success-reels/:shortcode/save', asyncHandler(async (req, res) => {
     enabled(req)
     const shortcode = code(req.params.shortcode), db = database()
-    const reel = await query(db.from('creator_success_reels').select('shortcode').eq('shortcode', shortcode).eq('visible', true).maybeSingle())
-    if (!reel) fail('REEL_NOT_FOUND', '확인할 수 없는 릴스입니다.', 404)
+    const reel = await query(db.from('creator_success_reels').select('shortcode,username,visible').eq('shortcode', shortcode).eq('visible', true).maybeSingle())
+    if (!reel || !(await canOpenReel(db, reel, req.auth.userId))) fail('REEL_NOT_FOUND', '확인할 수 없는 릴스입니다.', 404)
     if (req.body?.saved === true) await query(db.from('creator_reel_saves').upsert({ user_id: req.auth.userId, shortcode }))
     else await query(db.from('creator_reel_saves').delete().eq('user_id', req.auth.userId).eq('shortcode', shortcode))
     res.json({ shortcode, saved: req.body?.saved === true })

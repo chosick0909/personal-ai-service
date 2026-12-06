@@ -5,6 +5,7 @@ import { THUMBNAIL_BUCKET, reelsOnly } from '../success-reels.js'
 import { fieldKnowledge } from './knowledge.js'
 import { researchTopic } from './research.js'
 import { trendingFor, CHIP_RULE } from './engine.js'
+import { reelScopeFor } from '../access.js'
 
 // 주제 찾기: a conversation with 훅ai only about finding the topic, before any plan exists. A good plan starts from a
 // topic concrete enough to film, so 훅ai draws out what the student has, uses what it knows about the field, recent
@@ -46,8 +47,9 @@ export const ideaPrompt = `지금은 '주제 찾기' 대화입니다. 기획안�
 // viewed reels are often about something else. A reel must carry at least two of the card's keywords; when none does,
 // no reel is shown rather than one on another subject.
 const REELS_PER_CARD = 5
-async function reelPool(db) {
-  return query(reelsOnly(db.from('creator_success_reels').select('shortcode,username,views,thumbnail_path,caption,caption_ko,topic:analysis->overview->>topic'))
+async function reelPool(db, scope) {
+  const listed = reelsOnly(db.from('creator_success_reels').select('shortcode,username,views,thumbnail_path,caption,caption_ko,topic:analysis->overview->>topic'))
+  return query((scope ? listed.in('username', scope) : listed)
     .eq('visible', true).eq('analysis_status', 'ready').neq('username', 'recommended').or('reference_fit.is.null,reference_fit.eq.true,recommended.eq.true')
     .order('views', { ascending: false }).limit(3000)).catch(() => [])
 }
@@ -80,11 +82,13 @@ export async function ideaReply(deps, thread, messages, text) {
   const conversation = messages.slice(-16).map(m => ({ who: m.role === 'user' ? '수강생' : '훅ai', text: m.content,
     ...(m.meta?.attachments?.length ? { attachments: m.meta.attachments.map(a => ({ name: a.name, content: String(a.content || '').slice(0, 3000) })) } : {}) }))
   let research = thread.research || null
+  // A trial coupon is shown (and 훅ai is told about) only its own accounts' reels.
+  const scope = await reelScopeFor(db, thread.user_id)
   const ask = async () => {
     const field = SUCCESS_REEL_CATEGORIES.includes(thread.category) ? thread.category : null
     const input = { conversation, userMessage: text, voice: style?.card || null, recentTopics: made.map(t => t.topic), savedTopics: saved.map(t => t.title),
       research: research && !research.failed ? { subject: research.subject, facts: research.facts, reviews: research.reviews || [], viewerQuestions: research.viewerQuestions, avoid: research.avoid } : null,
-      fieldKnowledge: await fieldKnowledge(db, field), trending: await trendingFor(db, field).catch(() => []) }
+      fieldKnowledge: await fieldKnowledge(db, field), trending: await trendingFor(db, field, { scope }).catch(() => []) }
     return providers.json('studio-ideas', `${HOOKAI_SYSTEM}\n\n${ideaPrompt}`, input, [], ideaSchema)
   }
   let raw = await ask()
@@ -96,7 +100,7 @@ export async function ideaReply(deps, thread, messages, text) {
     if (research) await query(db.from('studio_idea_threads').update({ research, updated_at: new Date().toISOString() }).eq('id', thread.id)).catch(() => {})
     raw = await ask()
   }
-  const pool = Array.isArray(raw?.cards) && raw.cards.length ? await reelPool(db) : []
+  const pool = Array.isArray(raw?.cards) && raw.cards.length ? await reelPool(db, scope) : []
   const cards = await Promise.all((Array.isArray(raw?.cards) ? raw.cards : []).map(async c => {
     const field = SUCCESS_REEL_CATEGORIES.includes(c?.category) ? c.category : thread.category || '기타'
     return { title: clean(c?.title, 120), angle: clean(c?.angle, 240), promise: clean(c?.promise, 240), why: clean(c?.why, 400), evidence: list(c?.evidence, 160, 3),

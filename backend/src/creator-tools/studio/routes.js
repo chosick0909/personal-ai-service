@@ -12,6 +12,7 @@ import { database, query, ownedMedia } from '../store.js'
 import { redisConnection } from '../queue.js'
 import { createProviders } from '../providers.js'
 import { studio2Enabled, canRecommend, carouselMakerEnabled } from './access.js'
+import { reelScopeFor } from '../access.js'
 import { STAGE_OPENERS, HOOKAI_SYSTEM } from './persona.js'
 import { planContextFor } from './plan-context.js'
 import { readBrief } from './research.js'
@@ -887,7 +888,10 @@ export function registerStudioRoutes(router) {
   router.get('/creator-tools/studio/library', asyncHandler(async (req, res) => {
     enabled(req)
     const db = database()
-    const rows = await query(reelsOnly(db.from('creator_success_reels').select('shortcode,username,views,thumbnail_path,analysis')).eq('visible', true).eq('analysis_status', 'ready').order('views', { ascending: false }).limit(400))
+    // A trial coupon sees only its own accounts' reels as examples (access.js).
+    const scope = await reelScopeFor(db, req.auth.userId)
+    const inScope = r => !scope || scope.includes(String(r.username || '').toLowerCase())
+    const rows = (await query(reelsOnly(db.from('creator_success_reels').select('shortcode,username,views,thumbnail_path,analysis')).eq('visible', true).eq('analysis_status', 'ready').order('views', { ascending: false }).limit(400))).filter(inScope)
     // Examples are the reels 훅ai's daily study filed under each entry; a reel it has not filed yet falls back to the analysis type.
     const filed = new Map((await query(db.from('creator_reel_formulas').select('shortcode,hook_id,structure_id')).catch(() => [])).map(m => [m.shortcode, m]))
     const library = await libraryEntries(db)
@@ -897,7 +901,7 @@ export function registerStudioRoutes(router) {
     // Entries from course material name their own example reels; they come first, shown from 성공 릴스 when the reel is
     // there and otherwise as a link to Instagram.
     const curatedCodes = [...new Set(library.structures.flatMap(s => s.template ? s.examples || [] : []))]
-    const curatedRows = curatedCodes.length ? await query(db.from('creator_success_reels').select('shortcode,username,views,thumbnail_path,analysis').in('shortcode', curatedCodes)) : []
+    const curatedRows = (curatedCodes.length ? await query(db.from('creator_success_reels').select('shortcode,username,views,thumbnail_path,analysis').in('shortcode', curatedCodes)) : []).filter(inScope)
     const extraPaths = curatedRows.map(r => r.thumbnail_path).filter(p => p && !urls.has(p))
     if (extraPaths.length) for (const i of await query(db.storage.from(THUMBNAIL_BUCKET).createSignedUrls(extraPaths, 3600))) if (i.signedUrl) urls.set(i.path, i.signedUrl)
     const curated = new Map(curatedRows.map(r => [r.shortcode, r]))
@@ -906,7 +910,7 @@ export function registerStudioRoutes(router) {
     res.set('Cache-Control', 'private, max-age=300').json({
       hooks: library.hooks.map(h => { const hits = rows.filter(r => filed.has(r.shortcode) ? filed.get(r.shortcode).hook_id === h.id : !h.learned && r.analysis?.hook?.category === h.type); return { ...h, count: hits.length, examples: hits.slice(0, 8).map(example) } }),
       structures: library.structures.map(s => {
-        const own = (s.template ? s.examples || [] : []).map(named)
+        const own = (s.template ? s.examples || [] : []).filter(code => !scope || curated.has(code)).map(named)
         // A template is matched only by the daily study's filing, never by the broad analysis type.
         const hits = rows.filter(r => !own.some(o => o.id === r.shortcode) && (filed.has(r.shortcode) ? filed.get(r.shortcode).structure_id === s.id : !s.learned && !s.template && r.analysis?.structure?.category === s.format))
         return { ...s, count: own.length + hits.length, examples: [...own, ...hits.slice(0, 8).map(example)] }

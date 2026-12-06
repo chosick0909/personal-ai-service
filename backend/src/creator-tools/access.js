@@ -26,3 +26,30 @@ export async function assertCreatorCoupon(db, userId, now = Date.now()) {
   if (!grants.length) fail('CREATOR_COUPON_REQUIRED', '크리에이터스튜디오는 유효한 쿠폰 또는 지급 이용권이 있는 로그인 사용자만 이용할 수 있습니다.', 403)
   return grants[0]
 }
+
+// A trial coupon may open only some accounts' reels in 영감 찾기 (coupons.reel_accounts). The limit holds while every
+// active grant of the account comes from such a coupon: any regular coupon or paid plan lifts it. Returns the accounts
+// (lower case) or null for no limit. Asked on every reel a page shows, so the answer is kept for a minute.
+const scopes = new Map()
+export async function reelScopeFor(db, userId, now = Date.now()) {
+  if (!userId || isDemoUser(userId, now)) return null
+  const kept = scopes.get(userId)
+  if (kept && kept.until > now) return kept.scope
+  const grants = await db.from('user_entitlements').select('coupon_id,starts_at,ends_at').eq('user_id', userId).eq('status', 'active')
+  if (grants.error) fail('CREATOR_ACCESS_UNAVAILABLE', '쿠폰 이용기간을 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 503)
+  const live = (grants.data || []).filter(g => Date.parse(g.starts_at) <= now && (g.ends_at === null || Date.parse(g.ends_at) > now))
+  const ids = [...new Set(live.map(g => g.coupon_id ?? null))]
+  let scope = null
+  if (ids.length && !ids.includes(null)) {
+    const coupons = await db.from('coupons').select('id,reel_accounts').in('id', ids)
+    // 42703: the column is not there yet (the migration has not run), so no coupon can carry a limit.
+    if (coupons.error && coupons.error.code !== '42703') fail('CREATOR_ACCESS_UNAVAILABLE', '쿠폰 이용기간을 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 503)
+    const rows = coupons.data || []
+    if (rows.length === ids.length && rows.every(c => Array.isArray(c.reel_accounts) && c.reel_accounts.length))
+      scope = [...new Set(rows.flatMap(c => c.reel_accounts.map(name => String(name).trim().toLowerCase()).filter(Boolean)))]
+  }
+  if (scopes.size > 5000) scopes.clear()
+  scopes.set(userId, { scope, until: now + 60000 })
+  return scope
+}
+export const forgetReelScopes = () => scopes.clear()

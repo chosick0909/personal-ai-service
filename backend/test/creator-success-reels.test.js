@@ -74,7 +74,7 @@ test('every day covers every category in both regions, and seeds rotate across d
 
 // Minimal in-memory stand-in for the Supabase query builder used by this module.
 function fakeDb() {
-  const tables = { creator_reel_accounts: new Map(), creator_success_reels: new Map(), creator_reel_ingest_runs: new Map(), creator_reel_saves: new Map(), creator_reel_user_analyses: new Map(), creator_reference_catalog: new Map() }
+  const tables = { creator_reel_accounts: new Map(), creator_success_reels: new Map(), creator_reel_ingest_runs: new Map(), creator_reel_saves: new Map(), creator_reel_user_analyses: new Map(), creator_reference_catalog: new Map(), user_entitlements: new Map(), coupons: new Map() }
   const keys = { creator_reel_accounts: 'username', creator_success_reels: 'shortcode', creator_reel_ingest_runs: 'id' }
   const uploads = new Map()
   const builder = table => {
@@ -435,4 +435,37 @@ test('a carousel gets its field from the caption, but no verdict on where a reel
   const row = db.tables.creator_success_reels.get('Card0001')
   assert.equal(row.category, SUCCESS_REEL_CATEGORIES[0])
   assert.equal(row.reference_fit, undefined)
+})
+
+test('a trial coupon lists only its own accounts\' reels, until a regular grant lifts the limit', async () => {
+  const { forgetReelScopes, reelScopeFor } = await import('../src/creator-tools/access.js')
+  const db = fakeDb()
+  const base = { visible: true, views: 600000, posted_at: '2026-10-01T00:00:00Z', thumbnail_path: null, analysis_status: 'none' }
+  db.tables.creator_success_reels.set('Aaaaa1', { ...base, shortcode: 'Aaaaa1', username: 'jini_chaldduk' })
+  db.tables.creator_success_reels.set('Bbbbb2', { ...base, shortcode: 'Bbbbb2', username: 'someone_else', recommended: true })
+  db.tables.creator_success_reels.set('Ccccc3', { ...base, shortcode: 'Ccccc3', username: 'suntree_77', analysis_status: 'ready' })
+  db.tables.coupons.set('trial', { id: 'trial', reel_accounts: ['Jini_Chaldduk', 'suntree_77'] })
+  db.tables.coupons.set('full', { id: 'full', reel_accounts: null })
+  const grant = (id, user, coupon) => db.tables.user_entitlements.set(id, { user_id: user, coupon_id: coupon, status: 'active', starts_at: '2026-01-01T00:00:00Z', ends_at: null })
+  const codes = async (user, filters = {}) => (await listSuccessReels(db, filters, user)).reels.map(r => r.shortcode).sort()
+  forgetReelScopes()
+  grant('g1', 'trial-user', 'trial')
+  assert.deepEqual(await reelScopeFor(db, 'trial-user'), ['jini_chaldduk', 'suntree_77'])
+  // Every way of listing (the default order's groups, a sort, a search) stays inside the coupon's accounts.
+  assert.deepEqual(await codes('trial-user'), ['Aaaaa1', 'Ccccc3'])
+  assert.deepEqual(await codes('trial-user', { sort: 'views' }), ['Aaaaa1', 'Ccccc3'])
+  assert.deepEqual(await codes('trial-user', { recommended: '1' }), [])
+  // A student, a member with no coupon row at all (paid), and someone signed out of the check see everything.
+  grant('g2', 'student', 'full')
+  db.tables.user_entitlements.set('g3', { user_id: 'paid', coupon_id: null, status: 'active', starts_at: '2026-01-01T00:00:00Z', ends_at: null })
+  for (const user of ['student', 'paid', null]) assert.deepEqual(await codes(user), ['Aaaaa1', 'Bbbbb2', 'Ccccc3'])
+  // The trial user later registers a regular coupon: the limit is gone (after the minute the answer is kept).
+  grant('g4', 'trial-user', 'full')
+  forgetReelScopes()
+  assert.deepEqual(await codes('trial-user'), ['Aaaaa1', 'Bbbbb2', 'Ccccc3'])
+  // An expired regular grant does not lift it.
+  forgetReelScopes()
+  db.tables.user_entitlements.get('g4').ends_at = '2026-02-01T00:00:00Z'
+  assert.deepEqual(await codes('trial-user'), ['Aaaaa1', 'Ccccc3'])
+  forgetReelScopes()
 })

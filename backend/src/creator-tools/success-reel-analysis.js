@@ -10,6 +10,7 @@ import { THUMBNAIL_BUCKET, SUCCESS_REEL_MIN_VIEWS, SUCCESS_REEL_MAX_AGE_DAYS, is
 import { SUCCESS_REEL_CATEGORIES } from './categories.js'
 import { analyzeThumbnailImage, generateThumbnailTitles } from '../lib/thumbnail-title.js'
 import { fail } from './domain.js'
+import { reelScopeFor } from './access.js'
 
 // One analysis per success reel is shared by every student; plans are per student.
 const STALE_MS = 15 * 60000
@@ -361,7 +362,14 @@ export async function runReelAnalysis({ db, redis, makeProviders, lookupPriority
 // One owner is kept per reel, so a second student adding the same link must not take it away from the first.
 export async function canOpenReel(db, reel, userId) {
   if (!reel) return false
-  if (reel.visible || (userId && reel.owner_user_id === userId)) return true
+  if (userId && reel.owner_user_id === userId) return true
+  if (reel.visible) {
+    // A trial coupon opens only its own accounts' reels (access.js, reelScopeFor).
+    const scope = await reelScopeFor(db, userId)
+    if (!scope) return true
+    const username = reel.username ?? (await query(db.from('creator_success_reels').select('username').eq('shortcode', reel.shortcode).maybeSingle()))?.username
+    if (scope.includes(String(username || '').toLowerCase())) return true
+  }
   if (!userId) return false
   const row = await query(db.from('creator_reel_user_analyses').select('shortcode').eq('user_id', userId).eq('shortcode', reel.shortcode).maybeSingle()).catch(() => null)
   return Boolean(row)
@@ -422,8 +430,8 @@ export async function runReelPlan({ db, makeProviders }, planId) {
 export async function requestReelPlan(deps, userId, shortcode, briefValue, now = Date.now()) {
   const brief = typeof briefValue === 'string' ? briefValue.normalize('NFC').trim().slice(0, 4000) : ''
   if (brief.length < 5) fail('PLAN_BRIEF_REQUIRED', '내 주제·상품·경험을 조금 더 적어주세요.')
-  const reel = await query(deps.db.from('creator_success_reels').select('shortcode,visible,analysis_status').eq('shortcode', shortcode).maybeSingle())
-  if (!reel?.visible) fail('REEL_NOT_FOUND', '확인할 수 없는 릴스입니다.', 404)
+  const reel = await query(deps.db.from('creator_success_reels').select('shortcode,username,visible,analysis_status').eq('shortcode', shortcode).maybeSingle())
+  if (!reel?.visible || !(await canOpenReel(deps.db, reel, userId))) fail('REEL_NOT_FOUND', '확인할 수 없는 릴스입니다.', 404)
   if (reel.analysis_status !== 'ready') fail('REEL_NOT_ANALYZED', '먼저 릴스 분석을 완료해주세요.', 409)
   const kstMidnight = new Date(Math.floor((now + 9 * 3600000) / 86400000) * 86400000 - 9 * 3600000).toISOString()
   const today = await query(deps.db.from('creator_reel_plans').select('id').eq('user_id', userId).gte('created_at', kstMidnight).limit(DAILY_PLAN_LIMIT + 1))

@@ -2,6 +2,7 @@ import { query } from '../store.js'
 import { fail } from '../domain.js'
 import { HOOKAI_SYSTEM, STAGE_ORDER, nextStage } from './persona.js'
 import { STORY_FORMATS, schedule, isScheduled, canOpenReel } from '../success-reel-analysis.js'
+import { reelScopeFor } from '../access.js'
 import { isCarousel, reelsOnly } from '../success-reels.js'
 import { SUCCESS_REEL_CATEGORIES } from '../categories.js'
 import { estimateLineSeconds } from '../../../../shared/script-duration.mjs'
@@ -147,8 +148,10 @@ export const topicPromptFor = what => `지금은 '주제 정하기' 단계입니
 const topicPrompt = topicPromptFor('릴스')
 
 // What is doing well in the field right now: reels for a reel plan, carousels for a carousel.
-export async function trendingFor(db, category, { media = 'reel' } = {}) {
-  const base = db.from('creator_success_reels').select('username,views,category,analysis').eq('visible', true).eq('analysis_status', 'ready')
+// scope: the accounts a trial coupon is limited to (access.js, reelScopeFor); null for everyone else.
+export async function trendingFor(db, category, { media = 'reel', scope = null } = {}) {
+  const all = db.from('creator_success_reels').select('username,views,category,analysis').eq('visible', true).eq('analysis_status', 'ready')
+  const base = scope ? all.in('username', scope) : all
   let request = media === 'carousel' ? base.eq('analysis->>kind', 'carousel') : reelsOnly(base)
   if (category && SUCCESS_REEL_CATEGORIES.includes(category)) request = request.eq('category', category)
   const rows = await query(request.order('analysis_requests', { ascending: false }).order('views', { ascending: false }).limit(6))
@@ -193,7 +196,7 @@ export async function chat(deps, session, messages, text) {
   if (session.stage === 'topic') {
     if (String(session.brief || '').trim().length >= 4 && !researchFresh(session)) session = await prepareTopic(deps, session, deps.makeProviders(AbortSignal.timeout(180000)), { research: true, category: false })
     const style = await query(deps.db.from('studio_topics').select('topic,category').eq('user_id', session.user_id).order('created_at', { ascending: false }).limit(8))
-    const trending = wantsTopicIdeas(text) || !Object.keys(resolved).length ? await trendingFor(deps.db, session.topic?.category, { media: f?.media || 'reel' }) : []
+    const trending = wantsTopicIdeas(text) || !Object.keys(resolved).length ? await trendingFor(deps.db, session.topic?.category, { media: f?.media || 'reel', scope: await reelScopeFor(deps.db, session.user_id) }) : []
     const directive = topicDirective(messages.filter(m => m.role === 'user').length, text)
     const raw = await providersJson(providers, 'studio-topic', f ? topicPromptFor(f.what) : topicPrompt, { ...contextOf(session, resolved, await knowledgeFor(deps.db, session)), recentTopics: style.map(t => t.topic), trending, conversation: recent, userMessage: text, directive }, topicSchema, null, f?.system)
     return normalizeTopicReply(raw)

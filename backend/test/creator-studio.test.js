@@ -17,7 +17,7 @@ const analysis = {
   caption: null, durationSeconds: 38,
 }
 function fakeDb() {
-  const tables = { creator_success_reels: new Map([['Aaaaa1', { shortcode: 'Aaaaa1', username: 'yaksa', caption: '', views: 100, analysis, analysis_status: 'ready', category: '피부', visible: true }]]),
+  const tables = { user_entitlements: new Map(), coupons: new Map(), creator_success_reels: new Map([['Aaaaa1', { shortcode: 'Aaaaa1', username: 'yaksa', caption: '', views: 100, analysis, analysis_status: 'ready', category: '피부', visible: true }]]),
     studio_formulas: new Map([['f1', { id: 'f1', user_id: 'u1', kind: 'hook', title: '내 훅', spec: { type: '경고', formula: '[대상]은 [행동] 하지 마세요' } }]]),
     studio_sessions: new Map(), studio_topics: new Map(), studio_messages: new Map() }
   const updates = []

@@ -51,7 +51,7 @@ test('copied phrases from the source script are detected, short overlaps are not
 })
 
 function fakeDb(rows) {
-  const tables = { creator_success_reels: new Map(rows.map(r => [r.shortcode, r])), creator_reel_plans: new Map(), creator_reel_user_analyses: new Map() }
+  const tables = { creator_success_reels: new Map(rows.map(r => [r.shortcode, r])), creator_reel_plans: new Map(), creator_reel_user_analyses: new Map(), user_entitlements: new Map(), coupons: new Map() }
   const calls = []
   return { tables, calls, from(table) {
     const filters = []; let action = 'select', payload, single = false
@@ -171,4 +171,32 @@ test('a video with no speech or subtitles gets a scene script, each scene paired
   // No caption: a caption part could only be made up.
   assert.equal((await wordlessScript(providers, [], '')).korean, '샤워 중에 급히 뛰어나온다\n식은 커피를 본다 — 화면 글 "또 식었다"')
   assert.equal(await wordlessScript({ json: async () => ({ scenes: [] }) }, [], 'x'), null)
+})
+
+test('a trial coupon opens only its own accounts\' reels: detail, analysis and plans refuse the rest', async () => {
+  const { forgetReelScopes } = await import('../src/creator-tools/access.js')
+  const { canOpenReel } = await import('../src/creator-tools/success-reel-analysis.js')
+  const now = Date.parse('2026-10-25T06:00:00Z')
+  const db = fakeDb([{ shortcode: 'Aaaaa1', username: 'jini_chaldduk', visible: true, analysis_status: 'ready' }, { shortcode: 'Bbbbb2', username: 'someone_else', visible: true, analysis_status: 'ready' },
+    { shortcode: 'Mine01', username: 'upload', visible: false, owner_user_id: 'trial-user', analysis_status: 'ready' }, { shortcode: 'Other1', username: 'upload', visible: false, owner_user_id: 'u9', analysis_status: 'ready' }])
+  db.tables.coupons.set('trial', { id: 'trial', reel_accounts: ['jini_chaldduk'] })
+  db.tables.user_entitlements.set('g1', { user_id: 'trial-user', coupon_id: 'trial', status: 'active', starts_at: '2026-01-01T00:00:00Z', ends_at: null })
+  forgetReelScopes()
+  const row = code => db.tables.creator_success_reels.get(code)
+  assert.equal(await canOpenReel(db, row('Aaaaa1'), 'trial-user'), true)
+  assert.equal(await canOpenReel(db, row('Bbbbb2'), 'trial-user'), false)
+  // A row read without its account name is looked up, not waved through.
+  assert.equal(await canOpenReel(db, { shortcode: 'Bbbbb2', visible: true }, 'trial-user'), false)
+  assert.equal(await canOpenReel(db, { shortcode: 'Aaaaa1', visible: true }, 'trial-user'), true)
+  // Their own upload stays theirs; someone else's private one stays closed, as for everyone.
+  assert.equal(await canOpenReel(db, row('Mine01'), 'trial-user'), true)
+  assert.equal(await canOpenReel(db, row('Other1'), 'trial-user'), false)
+  // A member with no limit opens every listed reel.
+  assert.equal(await canOpenReel(db, row('Bbbbb2'), 'u1'), true)
+  const deps = { db, makeProviders: () => ({}), schedule: () => {} }
+  assert.deepEqual(await requestReelAnalysis(deps, 'Aaaaa1', now, 'trial-user'), { status: 'ready' })
+  await assert.rejects(requestReelAnalysis(deps, 'Bbbbb2', now, 'trial-user'), /확인할 수 없는 릴스/)
+  await assert.rejects(requestReelPlan(deps, 'trial-user', 'Bbbbb2', '선크림 비교하고 싶어요', now), /확인할 수 없는 릴스/)
+  assert.equal((await requestReelPlan(deps, 'trial-user', 'Aaaaa1', '선크림 비교하고 싶어요', now)).status, 'running')
+  forgetReelScopes()
 })

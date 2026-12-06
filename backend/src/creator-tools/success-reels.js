@@ -3,6 +3,7 @@ import { query } from './store.js'
 import { SUCCESS_REEL_CATEGORIES } from './categories.js'
 import { obviousNonReferenceAccount } from './reference-quality.js'
 import { playbackUrl } from './reference-playback.js'
+import { reelScopeFor } from './access.js'
 
 // Whether a success reel teaches anything a student can reuse: the test is where its views came from.
 // Where a reel's views come from, chosen from fixed answers: only views the creator's own planning earned can be made again
@@ -334,11 +335,14 @@ export async function listSuccessReels(db, filters = {}, userId = null) {
   const carousel = filters.kind === 'carousel'
   const limit = 48
   const page = Math.max(0, Math.min(50, Number.parseInt(filters.page, 10) || 0))
+  // A trial coupon lists only its own accounts' reels (access.js).
+  const scope = await reelScopeFor(db, userId)
   const listed = (columns, options) => {
     // A 추천 link the Mac mini has never read (age-restricted, private) has no account, play count or real upload date.
     let request = db.from('creator_success_reels').select(columns, options)
       .eq('visible', true).neq('username', 'recommended').or('reference_fit.is.null,reference_fit.eq.true,recommended.eq.true')
     request = carousel ? request.eq('analysis->>kind', 'carousel') : reelsOnly(request)
+    if (scope) request = request.in('username', scope)
     if (filters.recommended === '1') request = request.eq('recommended', true)
     if (SUCCESS_REEL_CATEGORIES.includes(filters.category)) request = request.eq('category', filters.category)
     if (['visible', 'hidden', 'mixed'].includes(filters.face)) request = request.eq('face_visibility', filters.face)
