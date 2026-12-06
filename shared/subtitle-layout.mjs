@@ -67,16 +67,35 @@ export function groupSubtitles(segments, timedWords = []) {
   return cues
 }
 const units = text => Array.from(text).reduce((n,c)=>n+(/\s/u.test(c)?.32:/[\u0000-\u00ff]/u.test(c)?.58:1),0)
-export function captionLayout(text, width, preset = 'outline') {
-  const style = SUBTITLE_PRESETS[preset] || SUBTITLE_PRESETS.outline
+// 글자 크기: the student's choice on top of the style's own size.
+export const SUBTITLE_SIZES = { small: { label: '작게', scale: .8 }, normal: { label: '보통', scale: 1 }, large: { label: '크게', scale: 1.2 } }
+// How far up or down a subtitle may sit (its middle, as a share of the picture's height).
+export const SUBTITLE_Y = { min: .08, max: .92 }
+const sizeOf = style => (SUBTITLE_PRESETS[style?.preset] || SUBTITLE_PRESETS.outline).size * (SUBTITLE_SIZES[style?.size] || SUBTITLE_SIZES.normal).scale
+// Where a subtitle starts when the student has not placed it: the style's own height, unless two lines there would
+// lie on the speaker's face (forehead to chin) — then just under the chin, or above the forehead when there is no room below.
+// aspect: the picture's width / height.
+export function subtitleY(style, face = null, aspect = 9 / 16) {
+  const preset = SUBTITLE_PRESETS[style?.preset] || SUBTITLE_PRESETS.outline
+  if (Number.isFinite(style?.y)) return Math.min(SUBTITLE_Y.max, Math.max(SUBTITLE_Y.min, style.y))
+  if (!face) return preset.y
+  const half = sizeOf(style) * aspect * 1.25, gap = .03
+  if (preset.y + half <= face.top - gap || preset.y - half >= face.bottom + gap) return preset.y
+  const below = face.bottom + gap + half, above = face.top - gap - half
+  return below + half <= .94 || above - half < .04 ? Math.min(SUBTITLE_Y.max - half / 2, below) : above
+}
+// style: a preset's name, or the saved subtitle style { preset, size, y }. place: { face, aspect } of this video.
+export function captionLayout(text, width, style = 'outline', place = {}) {
+  const chosen = typeof style === 'string' ? { preset: style } : style || {}
+  const preset = SUBTITLE_PRESETS[chosen.preset] || SUBTITLE_PRESETS.outline
   const lines = [], words = captionWords(text); let current = ''
-  const size = width * style.size, maxWidth = width * .86
+  const size = width * sizeOf(chosen), maxWidth = width * .86
   for (const word of words) {
     const next = current ? `${current} ${word}` : word
     if (current && units(next)*size > maxWidth) { lines.push(current); current=word } else current=next
   }
   if (current) lines.push(current)
   // Single long words are scaled, never sliced. Manual long captions also fit.
-  const fontSize = Math.min(size, maxWidth / Math.max(1,...lines.map(units)), width * .30 / Math.max(1,lines.length) / 1.25)
-  return { ...style, fontSize, text: lines.join('\n') }
+  const fontSize = Math.min(size, maxWidth / Math.max(1,...lines.map(units)), width * .30 / Math.max(1,lines.length) / 1.25 * (size / (width * preset.size)))
+  return { ...preset, y: subtitleY(chosen, place.face, place.aspect), fontSize, text: lines.join('\n') }
 }

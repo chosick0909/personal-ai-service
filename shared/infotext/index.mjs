@@ -94,9 +94,16 @@ export function readyPlan(plan, duration, frame = null) {
 
 // One picture of the finished video at t. video: something drawImage accepts that also says videoWidth/videoHeight
 // (a <video>, or a canvas holding the frame); null draws the kit's grey stand-in.
+// Returns what the frame did that the page needs to know: subY, the height it put the subtitle at (absent when the
+// frame draws no subtitle at t, or places it without asking).
 export function drawFrame(ctx, W, H, { frame, plan, t, duration, video = null, faceY = 0.4, face = null, safe = false }) {
   ctx.save()
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
-  const c = { ctx, W, H, t, dur: duration, p: plan, R, video, faceY, face }
+  const seen = {}
+  const c = { ctx, W, H, t, dur: duration, p: plan, R, video, faceY, face, seen }
   try { frame.draw(c) } finally { if (safe) R.safe(c); ctx.restore() }
+  return seen
 }
+// The kit decides the subtitle's height in one place (R.subY); the answer is noted here so the page can show it.
+const kitSubY = R.subY
+R.subY = (c, d) => { const y = kitSubY(c, d); if (c.seen) c.seen.subY = y; return y }

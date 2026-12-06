@@ -42,9 +42,10 @@ export function paintFrame(canvas, { frame, plan, t, duration, video = null }) {
   drawFrame(canvas.getContext('2d'), canvas.width, canvas.height, { frame, plan, t, duration, video })
 }
 
+// face: the speaker's forehead and chin ({ top, bottom }, shares of the height) so the frame keeps its subtitle off them.
 // input: the original file. cut: the filter graph that cuts and joins the kept clips into [joined] (video) and [outa]
 // (sound). plan: the frame's plan on the finished video. Writes the finished MP4 to output and returns its picture count.
-export async function renderFramed({ input, inputFlags = [], cut, frame, plan, duration, directory, output, signal, onProgress = () => {} }) {
+export async function renderFramed({ input, inputFlags = [], cut, frame, plan, face = null, duration, directory, output, signal, onProgress = () => {} }) {
   setupCanvas()
   const { width: W, height: H, fps } = FRAME_SIZE, size = W * H * 4
   const sound = `${directory}/frame-sound.m4a`, silent = `${directory}/frame-video.mp4`
@@ -62,7 +63,7 @@ export async function renderFramed({ input, inputFlags = [], cut, frame, plan, d
   let count = 0, filled = 0
   const paint = async () => {
     under.putImageData(pixels, 0, 0)
-    drawFrame(ctx, W, H, { frame, plan: ready, t: count / fps, duration, video })
+    drawFrame(ctx, W, H, { frame, plan: ready, t: count / fps, duration, video, face })
     if (!encoder.child.stdin.write(canvas.data())) await once(encoder.child.stdin, 'drain')
     count++
     if (count % (fps * 5) === 0) onProgress(count / fps)

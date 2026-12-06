@@ -44,13 +44,15 @@ function useFontTick() {
 const pictureOf = video => video && video.readyState >= 2 && video.videoWidth ? video : null
 
 // The preview on the player: the frame drawn over the video at the playhead, as the finished video will look.
-export function FrameCanvas({ videoRef, frame, decor, cues, clips, pos, total }) {
+// face: the speaker's forehead and chin from the scan; subY: the height the student put the subtitle at (null: the
+// frame's own, kept off the face). onSubY hears the height the subtitle is actually drawn at.
+export function FrameCanvas({ videoRef, frame, decor, cues, clips, pos, total, face = null, subY = null, onSubY }) {
   const canvas = useRef(null)
   const tick = useFontTick()
   const [seen, setSeen] = useState(0)
   const style = useMemo(() => frameById(frame), [frame])
   // tick: which closing a frame can show is read from what it draws, so it is asked again once the faces are in.
-  const plan = useMemo(() => { prepare(); return readyPlan(planOnVideo(decor, cues, clips), total, style) }, [decor, cues, clips, total, style])
+  const plan = useMemo(() => { prepare(); return readyPlan({ ...planOnVideo(decor, cues, clips), ...(Number.isFinite(subY) ? { subY } : {}) }, total, style) }, [decor, cues, clips, total, style, subY])
   useEffect(() => {
     const v = videoRef.current; if (!v) return undefined
     const bump = () => setSeen(n => n + 1)
@@ -59,8 +61,11 @@ export function FrameCanvas({ videoRef, frame, decor, cues, clips, pos, total })
   }, [videoRef])
   useEffect(() => {
     const el = canvas.current; if (!el || !style) return
-    try { drawFrame(el.getContext('2d'), el.width, el.height, { frame: style, plan, t: pos, duration: total, video: pictureOf(videoRef.current) }) } catch { /* one bad picture must not stop the player */ }
-  }, [style, plan, pos, total, tick, seen, videoRef])
+    try {
+      const drawn = drawFrame(el.getContext('2d'), el.width, el.height, { frame: style, plan, t: pos, duration: total, video: pictureOf(videoRef.current), face })
+      if (Number.isFinite(drawn?.subY)) onSubY?.(drawn.subY)
+    } catch { /* one bad picture must not stop the player */ }
+  }, [style, plan, pos, total, tick, seen, videoRef, face, onSubY])
   return <canvas ref={canvas} className="st-ef-canvas" width={720} height={1280} aria-hidden="true" />
 }
 
@@ -74,12 +79,12 @@ function samplePlan(frame, words, decor) {
   const title = decor?.title?.main || decor?.title?.top ? { ...decor.title, s: 0, e: 30 } : { top: '윗줄 제목', main: '제목이|여기에 나와요', s: 0, e: 30 }
   return readyPlan({ title, subs: [{ s: 0, e: 30, t: marked }] }, 30)
 }
-function Thumb({ frame, video, words, decor, tick, selected, onPick }) {
+function Thumb({ frame, video, words, decor, tick, face, selected, onPick }) {
   const canvas = useRef(null)
   useEffect(() => {
     const el = canvas.current; if (!el) return
-    try { drawFrame(el.getContext('2d'), el.width, el.height, { frame, plan: samplePlan(frame, words, decor), t: 4, duration: 30, video: pictureOf(video) }) } catch { /* left blank */ }
-  }, [frame, video, words, decor, tick])
+    try { drawFrame(el.getContext('2d'), el.width, el.height, { frame, plan: samplePlan(frame, words, decor), t: 4, duration: 30, video: pictureOf(video), face }) } catch { /* left blank */ }
+  }, [frame, video, words, decor, tick, face])
   return <button type="button" className="st-ef-thumb" aria-pressed={selected} onClick={onPick} title={frame.blurb}>
     <canvas ref={canvas} width={270} height={480} />
     <span><b>{frame.name}</b>{frameLabel(frame)}</span>
@@ -90,7 +95,7 @@ const CTA = [['', '없음'], ['follow', '팔로우 부탁'], ['comment', '댓글
 const Field = ({ label, value, onChange, max = 80, placeholder = '' }) => <label className="st-ef-field">{label}<input type="text" value={value || ''} maxLength={max} placeholder={placeholder} onChange={e => onChange(e.target.value)} /></label>
 
 // The 편집 틀 part of the 자막 step. draft.frame is { id, decor } or null; every change is one undoable edit.
-export default function FramePanel({ media, draft, edit, words, videoRef, pos, save, toast }) {
+export default function FramePanel({ media, draft, edit, words, videoRef, pos, save, toast, face = null }) {
   const tick = useFontTick()
   const current = draft.frame ? frameById(draft.frame.id) : null
   const decor = draft.frame?.decor || {}
@@ -158,7 +163,7 @@ export default function FramePanel({ media, draft, edit, words, videoRef, pos, s
 
     {open && <>
       <div className="st-ef-tabs" role="tablist">{GROUPS.map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={group === id} onClick={() => setGroup(id)}>{label}<small>{FRAMES.filter(f => groupOf(f) === id).length}</small></button>)}</div>
-      <div className="st-ef-grid">{frames.map(f => <Thumb key={f.id} frame={f} video={videoRef.current} words={sample} decor={decor} tick={tick} selected={current?.id === f.id} onPick={() => pick(f)} />)}</div>
+      <div className="st-ef-grid">{frames.map(f => <Thumb key={f.id} frame={f} video={videoRef.current} words={sample} decor={decor} tick={tick} face={face} selected={current?.id === f.id} onPick={() => pick(f)} />)}</div>
       <p className="st-muted st-small">틀을 누르면 자막이 그 틀의 길이로 다시 나뉘고, 영상에서 바로 볼 수 있어요. 한 말은 바뀌지 않고, 되돌리기로 돌아갈 수 있어요.</p>
     </>}
 

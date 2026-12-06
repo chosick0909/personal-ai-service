@@ -3,6 +3,8 @@ import { AppError } from '../lib/errors.js'
 import { CREATOR_CATEGORIES, REFERENCE_CATEGORIES } from './categories.js'
 import { isDemoUser } from './demo-access.js'
 import { frameById, cleanDecor } from '../../../shared/infotext/index.mjs'
+import { SUBTITLE_SIZES, SUBTITLE_Y } from '../../../shared/subtitle-layout.mjs'
+import { cleanScan } from '../../../shared/face-scan.mjs'
 
 export const MAX_BYTES = 300 * 1024 * 1024
 export const KINDS = ['reference-accounts', 'trend-keywords', 'import-link', 'media-analyze', 'media-render']
@@ -124,8 +126,14 @@ export function validateManifest(input, original, duration) {
   if (input.subtitleStyle !== undefined) {
     const style = input.subtitleStyle
     if (!style || !['outline','box','compact'].includes(style.preset) || typeof style.burnIn !== 'boolean') fail('INVALID_SUBTITLE_STYLE', '자막 스타일을 다시 선택해주세요.')
-    subtitleStyle = { preset: style.preset, burnIn: style.burnIn }
+    // size and y are the student's own changes to the style: absent means the style's size and an automatic height.
+    if (style.size !== undefined && style.size !== null && !SUBTITLE_SIZES[style.size]) fail('INVALID_SUBTITLE_STYLE', '자막 스타일을 다시 선택해주세요.')
+    if (style.y !== undefined && style.y !== null && !(Number.isFinite(style.y) && style.y >= SUBTITLE_Y.min && style.y <= SUBTITLE_Y.max)) fail('INVALID_SUBTITLE_STYLE', '자막 높이를 다시 정해주세요.')
+    subtitleStyle = { preset: style.preset, burnIn: style.burnIn, ...(style.size && style.size !== 'normal' ? { size: style.size } : {}), ...(Number.isFinite(style.y) ? { y: Math.round(style.y * 1000) / 1000 } : {}) }
   } else subtitleStyle = original.subtitleStyle
+  // The page's reading of the video (the face's place, the moments spent looking away). An older tab says nothing and
+  // the saved one stays.
+  const scan = input.scan !== undefined ? cleanScan(input.scan, duration) : original.scan
   // 편집 틀: the frame the finished video is drawn with, and its words besides the subtitles. A page that does not know
   // frames (an older tab) says nothing and the saved one stays; null takes the frame off.
   let infotext = original.infotext
@@ -134,10 +142,10 @@ export function validateManifest(input, original, duration) {
     if (!frameById(input.infotext?.frame)) fail('INVALID_FRAME', '편집 틀을 다시 골라주세요.')
     infotext = { frame: input.infotext.frame, decor: cleanDecor(input.infotext.decor, duration) }
   }
-  return { ...(infotext ? { infotext } : {}), ...(subtitleStyle ? { subtitleStyle } : {}), ...(original.hookDiagnosis ? { hookDiagnosis: original.hookDiagnosis } : {}), cuts, subtitles, words: original.words || [], ...(clips ? { clips } : {}) }
+  return { ...(infotext ? { infotext } : {}), ...(subtitleStyle ? { subtitleStyle } : {}), ...(scan ? { scan } : {}), ...(original.hookDiagnosis ? { hookDiagnosis: original.hookDiagnosis } : {}), cuts, subtitles, words: original.words || [], ...(clips ? { clips } : {}) }
 }
 // The part of a saved edit the page gets back.
-export const publicManifest = m => ({ ...(m.hookDiagnosis ? { hookDiagnosis: m.hookDiagnosis } : {}), ...(m.subtitleStyle ? { subtitleStyle: m.subtitleStyle } : {}), ...(m.infotext ? { infotext: m.infotext } : {}),
+export const publicManifest = m => ({ ...(m.hookDiagnosis ? { hookDiagnosis: m.hookDiagnosis } : {}), ...(m.subtitleStyle ? { subtitleStyle: m.subtitleStyle } : {}), ...(m.infotext ? { infotext: m.infotext } : {}), ...(m.scan ? { scan: m.scan } : {}),
   words: m.words || [], cuts: m.cuts, subtitles: m.subtitles, ...(m.clips ? { clips: m.clips } : {}) })
 export function keepRanges(duration, cuts) {
   let cursor = 0

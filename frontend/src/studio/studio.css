@@ -697,10 +697,27 @@
 .st-ve-lines li.st-ve-cue.is-sel { border-color:var(--st-accent); border-width:2px; cursor:default; background:var(--st-panel); }
 .st-ve-cue-tools { display:grid; gap:10px; padding-top:10px; border-top:1px solid var(--st-line); }
 .st-ve-split { display:grid; gap:6px; }
-.st-ve-split > div { display:flex; flex-wrap:wrap; align-items:center; gap:4px 2px; font-size:16px; line-height:2; }
-.st-ve-split > div > span { display:inline-flex; align-items:center; gap:2px; }
-.st-ve-split button { display:inline-grid; place-items:center; width:30px; height:30px; margin:0 3px; padding:0; border:1px dashed var(--st-accent); border-radius:8px; background:var(--st-accent-soft); color:var(--st-accent-text); cursor:pointer; }
-.st-ve-split button:hover { background:var(--st-accent); color:#fff; border-style:solid; }
+.st-ve-split > strong { display:flex; align-items:center; gap:6px; font-size:16.5px; }
+.st-ve-split > div { display:flex; flex-wrap:wrap; align-items:center; gap:8px 4px; font-size:18px; font-weight:700; line-height:1.4; }
+.st-ve-split > div > span { padding:8px 10px; border-radius:10px; background:var(--st-bg); }
+.st-ve-split button { display:inline-grid; place-items:center; width:44px; height:44px; padding:0; border:2px dashed var(--st-accent); border-radius:12px; background:var(--st-accent-soft); color:var(--st-accent-text); cursor:pointer; }
+.st-ve-split button:hover, .st-ve-split button:focus-visible { background:var(--st-accent); color:#fff; border-style:solid; }
+/* The subtitle step's own controls: one titled block per thing to decide, big buttons side by side. */
+.st-ve-adjust { display:grid; gap:10px; padding:14px; border:1px solid var(--st-line); border-radius:16px; background:var(--st-panel); }
+.st-ve-adjust > strong { font-size:17px; }
+.st-ve-adjust > p { margin:0; }
+.st-ve-seg { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; }
+.st-ve-seg button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:56px; padding:8px 10px; border:2px solid var(--st-line-strong); border-radius:14px; background:var(--st-panel); color:var(--st-text); font:inherit; font-size:17px; font-weight:800; cursor:pointer; }
+.st-ve-seg button:hover:not(:disabled) { border-color:var(--st-accent); }
+.st .st-ve-seg button[aria-pressed=true] { border-color:var(--st-accent); background:var(--st-accent-soft); color:var(--st-accent-text); }
+.st-ve-seg button:disabled { opacity:.45; cursor:default; }
+.st-ve-more > summary { cursor:pointer; padding:6px 0; font-size:15px; font-weight:700; color:var(--st-muted); }
+.st-ve-more[open] > summary { margin-bottom:8px; }
+/* The handle on the picture that moves the subtitle up and down. */
+.st-ve-ybox { position:absolute; inset:0; pointer-events:none; }
+.st-ve-ygrip { position:absolute; left:0; right:0; height:17%; transform:translateY(-50%); margin:0; padding:0; border:0; border-block:2px dashed rgba(255,255,255,.6); background:rgba(255,255,255,.06); color:#fff; cursor:ns-resize; pointer-events:auto; touch-action:none; user-select:none; }
+.st-ve-ygrip > span { position:absolute; right:4px; top:50%; transform:translateY(-50%); display:grid; place-items:center; width:40px; height:40px; border:2px solid #fff; border-radius:50%; background:var(--st-accent); box-shadow:0 4px 14px rgba(0,0,0,.45); }
+.st-ve-ygrip:hover, .st-ve-ygrip.is-drag, .st-ve-ygrip:focus-visible { border-block-color:#fff; background:rgba(255,255,255,.14); outline:none; }
 .st-tl { grid-area:tl; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:12px 14px; border:1px solid var(--st-line); border-radius:18px; background:var(--st-panel); min-width:0; }
 .st-tl-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .st-tl-play { width:48px; padding:0; }

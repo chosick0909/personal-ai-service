@@ -1,6 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { Play, Pause, Undo2, Redo2, Scissors, Captions, Download, Sparkles, LoaderCircle, Check, RotateCcw, Wand2, ArrowLeft, Film, Trash2, Copy, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Plus, Merge, ArrowLeftToLine, ArrowRightToLine } from 'lucide-react'
-import { SUBTITLE_PRESETS, captionWords, groupSubtitles, splitSubtitle, wordBoundaries } from '../../../../shared/subtitle-layout.mjs'
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Play, Pause, Undo2, Redo2, Scissors, Captions, Download, Sparkles, LoaderCircle, Check, RotateCcw, Wand2, ArrowLeft, Film, Trash2, Copy, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Plus, Merge, ArrowLeftToLine, ArrowRightToLine, ArrowUp, ArrowDown, ChevronsUpDown } from 'lucide-react'
+import { SUBTITLE_PRESETS, SUBTITLE_SIZES, SUBTITLE_Y, captionWords, groupSubtitles, splitSubtitle, subtitleY, wordBoundaries } from '../../../../shared/subtitle-layout.mjs'
 import { CreatorSubtitleOverlay } from '../../components/CreatorSubtitleControls'
 import { MIN_CLIP, durationOf, editHistory, locateTime, projectCaptions, splitClip, timeLabel, timelineRows, toSrt } from '../../lib/demoTimeline'
 import { subtractSourceRanges } from '../../lib/sourceCuts'
@@ -84,7 +84,8 @@ function initialDraft(media) {
   return {
     clips,
     subtitles: (m.subtitles || []).map(c => ({ id: c.id, start: c.start, end: c.end, text: c.text })),
-    style: { preset: m.subtitleStyle?.preset || 'outline', burnIn: m.subtitleStyle?.burnIn !== false },
+    // size: the student's 글자 크기; y: the height they put the subtitle at (null: automatic, off the face).
+    style: { preset: m.subtitleStyle?.preset || 'outline', burnIn: m.subtitleStyle?.burnIn !== false, size: SUBTITLE_SIZES[m.subtitleStyle?.size] ? m.subtitleStyle.size : 'normal', y: Number.isFinite(m.subtitleStyle?.y) ? m.subtitleStyle.y : null },
     // 편집 틀: the frame and the words written for it (title, cards, closing…); the subtitles carry its emphasis marks.
     frame: m.infotext?.frame ? { id: m.infotext.frame, decor: m.infotext.decor || {} } : null,
     duration,
@@ -145,6 +146,13 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const outCues = useMemo(() => projectCaptions(clips.map(c => ({ ...c, assetId: 'o' })), subtitles.map(c => ({ ...c, assetId: 'o' }))), [clips, subtitles])
   const offIds = useMemo(() => new Set(subtitles.filter(c => isOut(clips, c)).map(c => c.id)), [clips, subtitles])
   const silenceOut = cuts.length > 0 && cuts.every(c => isOut(clips, c))
+  // The page's own reading of the video: the face's place and the quiet moments spent looking at the script.
+  const [scan, setScan] = useState(media.manifest.scan || null)
+  const [scanning, setScanning] = useState(null)
+  const [firstFace, setFirstFace] = useState(null)   // the face's place from the first few stills, until the full reading is in
+  const away = useMemo(() => scan?.away || [], [scan])
+  const face = scan ? scan.face : firstFace
+  const awayOut = away.length > 0 && away.every(r => isOut(clips, r))
   const hookItems = media.manifest.hookDiagnosis?.items || []
   const suggestRemove = hookItems.filter(i => i.action === 'remove')
   const film = useFilmstrip(media.previewUrl, Number(media.durationSeconds))
@@ -212,7 +220,8 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
 
   // ---- autosave the edit to the project (the server re-validates every clip and subtitle) ----
   const manifestOf = d => ({ cuts: cuts.map(c => ({ id: c.id, enabled: false })), subtitles: d.subtitles.map(({ start, end, text }) => ({ start, end, text: text.trim() })),
-    clips: d.clips.map(c => ({ id: c.id, start: ms(c.start), end: Math.min(ms(c.end), d.duration) })), subtitleStyle: d.style,
+    clips: d.clips.map(c => ({ id: c.id, start: ms(c.start), end: Math.min(ms(c.end), d.duration) })),
+    subtitleStyle: { preset: d.style.preset, burnIn: d.style.burnIn, size: d.style.size, y: d.style.y }, ...(scan ? { scan } : {}),
     ...(canFrames || d.frame ? { infotext: d.frame ? { frame: d.frame.id, decor: d.frame.decor } : null } : {}) })
   const first = useRef(true)
   const pending = useRef(null)
@@ -224,7 +233,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
       setRevision(res.revision); setSaveState('saved'); return res.revision
     } catch (e) { setSaveState('error'); toast({ kind: 'failed', title: '편집을 저장하지 못했어요', body: e.message }); return null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [media.id, revision, history.present])
+  }, [media.id, revision, history.present, scan])
   useEffect(() => {
     if (first.current) { first.current = false; return }
     setSaveState('dirty')
@@ -232,7 +241,34 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
     pending.current = setTimeout(() => { void saveNow(draft) }, 1200)
     return () => clearTimeout(pending.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft])
+  }, [draft, scan])
+
+  // ---- the first time a video is opened it is read once, in this browser: where the face is, and when the speaker
+  // looks at the script instead of the camera. Those moments are taken out right away (one step to undo). ----
+  const latest = useRef(draft)
+  latest.current = draft
+  const editNow = useRef(edit)
+  editNow.current = edit
+  useEffect(() => {
+    if (media.manifest.scan || !media.previewUrl) return undefined
+    const stop = new AbortController()
+    setScanning(0)
+    import('../lib/faceScan').then(m => m.scanMedia(media.previewUrl, { duration: Number(media.durationSeconds), words, signal: stop.signal, onProgress: setScanning, onFace: box => { if (!stop.signal.aborted) setFirstFace(box) } }))
+      .then(result => {
+        if (stop.signal.aborted) return
+        setScan(result)
+        // A video that was already finished keeps its edit; the button in 문장 빼기 is there for it.
+        if (!result.away.length || media.videoUrl || media.downloadUrl) return
+        const next = cutOut(latest.current.clips, result.away, () => newId('clip'))
+        if (!next) return
+        editNow.current({ clips: next })
+        toast({ kind: 'ready', title: `대본 보는 장면 ${result.away.length}곳을 뺐어요`, body: '카메라를 보고 말하는 부분만 남겼어요. 다시 넣으려면 위의 되돌리기를 누르세요.' })
+      })
+      .catch(() => {})   // no reading this time: the editor works as before, and the next visit tries again
+      .finally(() => { if (!stop.signal.aborted) setScanning(null) })
+    return () => stop.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media.id])
 
   // ---- clip tools (all at the playhead or on the selected clip) ----
   const selClip = sel?.kind === 'clip' ? draft.clips.find(c => c.id === sel.id) : null
@@ -289,6 +325,29 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const toggleCue = c => offIds.has(c.id) ? edit(d => ({ clips: restore(d.clips, [c], () => newId('clip')) })) : cutRanges([c])
   const applySuggestions = () => cutRanges(draft.subtitles.filter(c => suggestRemove.some(s => overlaps(s, c))))
   const toggleSilence = () => silenceOut ? edit(d => ({ clips: restore(d.clips, cuts, () => newId('clip')) })) : cutRanges(cuts)
+  const toggleAway = () => awayOut ? edit(d => ({ clips: restore(d.clips, away, () => newId('clip')) })) : cutRanges(away)
+
+  // ---- the subtitle's height: automatic (off the face) until the student moves it ----
+  const [aspect, setAspect] = useState(9 / 16)
+  const [frameY, setFrameY] = useState(null)   // a 편집 틀 says where it drew the subtitle
+  const [dragY, setDragY] = useState(null)
+  const hearFrameY = useCallback(y => setFrameY(was => was !== null && Math.abs(was - y) < 0.001 ? was : y), [])
+  const frameId = draft.frame?.id
+  useEffect(() => { setFrameY(null) }, [frameId])
+  const autoY = draft.frame ? frameY ?? 0.7 : subtitleY({ ...draft.style, y: null }, face, aspect)
+  const subY = dragY ?? draft.style.y ?? autoY
+  const setY = y => edit(d => ({ style: { ...d.style, y: y === null ? null : Math.round(clamp(y, SUBTITLE_Y.min, SUBTITLE_Y.max) * 1000) / 1000 } }))
+  const nudgeY = dir => setY(subY + dir * 0.03)
+  // The band over the subtitle: drag it and the subtitle follows; a plain press still plays or pauses.
+  const dragHeight = e => {
+    if (e.button !== 0) return
+    e.preventDefault(); e.stopPropagation()
+    const box = e.currentTarget.parentElement.getBoundingClientRect(), y0 = e.clientY, from = subY
+    let last = null
+    const move = ev => { if (last === null && Math.abs(ev.clientY - y0) < 4) return; last = clamp(from + (ev.clientY - y0) / box.height, SUBTITLE_Y.min, SUBTITLE_Y.max); setDragY(last) }
+    move.done = () => { setDragY(null); if (last !== null) setY(last); else toggle() }
+    follow(e, move)
+  }
 
   // ---- subtitles (source time, in order, never overlapping) ----
   const cueIndex = id => draft.subtitles.findIndex(c => c.id === id)
@@ -440,11 +499,15 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const SAVE_LABEL = { saved: '저장됨', saving: '저장 중…', dirty: '고치는 중', error: '저장 실패', invalid: problem || '고칠 곳이 있어요' }
   const busy = Boolean(render && ['queued', 'running'].includes(render.status))
 
+  const grip = <button type="button" className={`st-ve-ygrip${dragY !== null ? ' is-drag' : ''}`} style={{ top: `${subY * 100}%` }} aria-label="자막 높이 옮기기. 위아래로 끌거나 화살표 키를 누르세요" title="위아래로 끌면 자막이 움직여요"
+    onPointerDown={dragHeight} onKeyDown={e => { if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); nudgeY(-1) } else if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); nudgeY(1) } }}><span><ChevronsUpDown size={20} /></span></button>
+
   return <div className="st-ve">
     <div className="st-ve-head">
       <button type="button" className="st-btn st-btn-sm" onClick={() => go('edit')}><ArrowLeft size={16} />영상 편집</button>
       <div><strong>{plan?.title || media.originalName}</strong><span className="st-muted st-small">원래 {timeLabel(draft.duration)} → 편집 후 {timeLabel(total)}</span></div>
       <div className="st-row" style={{ gap: 8 }}>
+        {scanning !== null && <span className="st-pill st-pill-gray"><LoaderCircle size={14} className="st-spin" /> 얼굴·시선 확인 중 {Math.round(scanning * 100)}%</span>}
         <span className={`st-pill ${saveState === 'saved' ? 'st-pill-green' : 'st-pill-gray'}`}>{SAVE_LABEL[saveState]}</span>
         <button type="button" className="st-icon-btn" aria-label="되돌리기" title="되돌리기 (⌘Z)" disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })}><Undo2 size={18} /></button>
         <button type="button" className="st-icon-btn" aria-label="다시 하기" title="다시 하기 (⌘⇧Z)" disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })}><Redo2 size={18} /></button>
@@ -454,10 +517,10 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
     <div className="st-ve-grid">
       <div className="st-ve-player">
         <div className="st-ve-stage">
-          {media.previewUrl ? <video ref={video} src={media.previewUrl} playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle} /> : <div className="st-ve-expired"><Film size={32} />원본 보관 기간(24시간)이 지나 미리보기를 볼 수 없어요. 자막 파일은 받을 수 있어요.</div>}
+          {media.previewUrl ? <video ref={video} src={media.previewUrl} playsInline onLoadedMetadata={e => { const v = e.currentTarget; if (v.videoWidth && v.videoHeight) setAspect(v.videoWidth / v.videoHeight) }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle} /> : <div className="st-ve-expired"><Film size={32} />원본 보관 기간(24시간)이 지나 미리보기를 볼 수 없어요. 자막 파일은 받을 수 있어요.</div>}
           {media.previewUrl && (draft.frame
-            ? <Suspense fallback={null}><FrameCanvas videoRef={video} frame={draft.frame.id} decor={draft.frame.decor} cues={outCues} clips={clips} pos={pos} total={total} /></Suspense>
-            : <CreatorSubtitleOverlay videoRef={video} cue={cue} preset={draft.style.preset} />)}
+            ? <><Suspense fallback={null}><FrameCanvas videoRef={video} frame={draft.frame.id} decor={draft.frame.decor} cues={outCues} clips={clips} pos={pos} total={total} face={face} subY={dragY ?? draft.style.y} onSubY={hearFrameY} /></Suspense>{step === 'subtitles' && <div className="st-ve-ybox">{grip}</div>}</>
+            : <CreatorSubtitleOverlay videoRef={video} cue={cue} preset={{ ...draft.style, y: dragY ?? draft.style.y }} face={face}>{step === 'subtitles' && grip}</CreatorSubtitleOverlay>)}
         </div>
       </div>
 
@@ -494,8 +557,10 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
 
         {step === 'cut' && <div className="st-stack">
           <p className="st-muted">빼고 싶은 말을 누르면 그 부분이 영상에서 잘려요. 다시 누르면 되살아나요. 더 세밀하게 자르려면 아래 타임라인의 분할·자르기를 쓰세요.</p>
+          {scanning !== null && <p className="st-muted st-small"><LoaderCircle size={14} className="st-spin" /> 대본을 보느라 카메라에서 눈을 뗀 장면을 찾고 있어요… {Math.round(scanning * 100)}%</p>}
           <div className="st-row" style={{ flexWrap: 'wrap', gap: 8 }}>
             {suggestRemove.length > 0 && <button type="button" className="st-btn st-btn-sm st-btn-soft" onClick={applySuggestions}><Wand2 size={15} />훅ai 추천대로 반복된 말 빼기</button>}
+            {away.length > 0 && <button type="button" className={`st-btn st-btn-sm${awayOut ? ' st-btn-primary' : ''}`} onClick={toggleAway}>{awayOut ? <Check size={15} /> : <Scissors size={15} />}대본 보는 장면 {away.length}곳 {awayOut ? '빼는 중' : '빼기'}</button>}
             {cuts.length > 0 && <button type="button" className={`st-btn st-btn-sm${silenceOut ? ' st-btn-primary' : ''}`} onClick={toggleSilence}>{silenceOut ? <Check size={15} /> : <Scissors size={15} />}말 없는 부분 {cuts.length}곳 {silenceOut ? '빼는 중' : '빼기'}</button>}
             {(draft.clips.length > 1 || draft.clips[0]?.start > 0 || draft.clips[0]?.end < ms(draft.duration)) && <button type="button" className="st-btn st-btn-sm" onClick={() => edit({ clips: [{ id: newId('clip'), start: 0, end: ms(draft.duration) }] })}><RotateCcw size={15} />처음 영상으로 되돌리기</button>}
           </div>
@@ -508,16 +573,35 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
         </div>}
 
         {step === 'subtitles' && <div className="st-stack">
-          <div className="st-ve-styles">{Object.entries(SUBTITLE_PRESETS).map(([id, p]) => <button type="button" key={id} aria-pressed={!draft.frame && draft.style.preset === id} onClick={() => edit(d => ({ style: { ...d.style, preset: id }, ...(d.frame ? { frame: null, subtitles: d.subtitles.map(c => ({ ...c, text: plainText(c.text) })) } : {}) }))}><span className={`st-ve-swatch st-ve-swatch-${id}`}><i>가나다</i></span>{p.label}</button>)}</div>
-          {canFrames && <Suspense fallback={<p className="st-muted st-small">편집 틀을 불러오는 중…</p>}><FramePanel media={media} draft={draft} edit={edit} words={words} videoRef={video} pos={pos} toast={toast}
-            save={() => { clearTimeout(pending.current); return saveNow(draft) }} /></Suspense>}
+          <section className="st-ve-adjust" aria-label="자막 모양">
+            <strong>① 자막 모양 고르기</strong>
+            <div className="st-ve-styles">{Object.entries(SUBTITLE_PRESETS).map(([id, p]) => <button type="button" key={id} aria-pressed={!draft.frame && draft.style.preset === id} onClick={() => edit(d => ({ style: { ...d.style, preset: id }, ...(d.frame ? { frame: null, subtitles: d.subtitles.map(c => ({ ...c, text: plainText(c.text) })) } : {}) }))}><span className={`st-ve-swatch st-ve-swatch-${id}`}><i>가나다</i></span>{p.label}</button>)}</div>
+            {canFrames && <Suspense fallback={<p className="st-muted st-small">편집 틀을 불러오는 중…</p>}><FramePanel media={media} draft={draft} edit={edit} words={words} videoRef={video} pos={pos} toast={toast} face={face}
+              save={() => { clearTimeout(pending.current); return saveNow(draft) }} /></Suspense>}
+          </section>
+          {!draft.frame && <section className="st-ve-adjust" aria-label="글자 크기">
+            <strong>② 글자 크기</strong>
+            <div className="st-ve-seg">{Object.entries(SUBTITLE_SIZES).map(([id, size]) => <button type="button" key={id} aria-pressed={draft.style.size === id} onClick={() => edit(d => ({ style: { ...d.style, size: id } }))}><span style={{ fontSize: `${Math.round(18 * size.scale)}px` }}>가</span>{size.label}</button>)}</div>
+          </section>}
+          <section className="st-ve-adjust" aria-label="자막 높이">
+            <strong>{draft.frame ? '②' : '③'} 자막 높이</strong>
+            <div className="st-ve-seg">
+              <button type="button" disabled={subY <= SUBTITLE_Y.min + 0.001} onClick={() => nudgeY(-1)}><ArrowUp size={22} />위로</button>
+              <button type="button" disabled={subY >= SUBTITLE_Y.max - 0.001} onClick={() => nudgeY(1)}><ArrowDown size={22} />아래로</button>
+              <button type="button" disabled={draft.style.y === null} onClick={() => setY(null)}><RotateCcw size={20} />처음 자리로</button>
+            </div>
+            <p className="st-muted st-small">영상 위의 자막을 손으로 잡고 위아래로 끌어도 돼요. 처음에는 얼굴을 가리지 않는 자리에 놓여요.</p>
+          </section>
           {!draft.frame && <label className="st-ve-consent"><input type="checkbox" checked={draft.style.burnIn} onChange={e => edit(d => ({ style: { ...d.style, burnIn: e.target.checked } }))} />완성 영상에 자막을 입혀서 만들기</label>}
-          <div className="st-ve-tools">
-            {plan?.id && <button type="button" className="st-btn st-btn-sm st-btn-soft" disabled={fixing} onClick={fixWithPlan}>{fixing ? <><LoaderCircle size={15} className="st-spin" />대본과 비교하는 중…</> : <><Wand2 size={15} />기획안 대본으로 오타 고치기</>}</button>}
-            <button type="button" className="st-btn st-btn-sm" onClick={shorten}><Scissors size={15} />짧은 자막으로 나누기</button>
-            <button type="button" className="st-btn st-btn-sm" onClick={addCue}><Plus size={15} />재생선 위치에 자막 추가</button>
-          </div>
-          <p className="st-muted st-small">자막을 누르면 시간 조정, 나누기, 합치기를 할 수 있어요. 잘라낸 부분의 자막은 완성 영상에 나오지 않아요.</p>
+          <section className="st-ve-adjust" aria-label="자막 고치기">
+            <strong>{draft.frame ? '③' : '④'} 자막 고치기 · 나누기</strong>
+            <p className="st-muted st-small">아래에서 자막을 누르면 글자를 고치고, 원하는 낱말 사이에서 나누거나 합칠 수 있어요. 잘라낸 부분의 자막은 완성 영상에 나오지 않아요.</p>
+            <div className="st-ve-tools">
+              {plan?.id && <button type="button" className="st-btn st-btn-sm st-btn-soft" disabled={fixing} onClick={fixWithPlan}>{fixing ? <><LoaderCircle size={15} className="st-spin" />대본과 비교하는 중…</> : <><Wand2 size={15} />기획안 대본으로 오타 고치기</>}</button>}
+              <button type="button" className="st-btn st-btn-sm" onClick={shorten}><Scissors size={15} />전부 짧게 나누기</button>
+              <button type="button" className="st-btn st-btn-sm" onClick={addCue}><Plus size={15} />재생선 위치에 자막 추가</button>
+            </div>
+          </section>
           <ol className="st-ve-lines">{draft.subtitles.map((c, i) => <CueRow key={c.id} c={c} i={i} off={offIds.has(c.id)} now={cue?.id === c.id} selected={selCue?.id === c.id} focus={Boolean(sel?.focus) && selCue?.id === c.id}
             next={draft.subtitles[i + 1]} words={words} time={time} onSelect={() => setSel({ kind: 'cue', id: c.id })} onListen={() => listen(c.start, c.end)}
             onText={text => setCue(c.id, { text })} onTime={(field, v) => setCueTime(c.id, field, v)} onSplit={(after, at) => splitCue(c, after, at)} onSplitHere={() => splitCueAt(c, time)}
@@ -595,21 +679,25 @@ function CueRow({ c, i, off, now, selected, focus, next, words, time, onSelect, 
       <textarea className="st-ve-input" rows={1} value={c.text} maxLength={500} autoFocus={focus} onFocus={selected ? undefined : onSelect} onChange={e => onText(e.target.value)} aria-label={`자막 ${i + 1}`} />
     </div>
     {selected && <div className="st-ve-cue-tools">
-      <div className="st-ve-times">
-        <label>시작(초)<input type="number" step="0.05" min="0" value={Number(c.start.toFixed(2))} onChange={e => onTime('start', Number(e.target.value))} /></label>
-        <label>끝(초)<input type="number" step="0.05" min="0" value={Number(c.end.toFixed(2))} onChange={e => onTime('end', Number(e.target.value))} /></label>
-        <button type="button" className="st-btn st-btn-sm" onClick={() => onTime('start', time)}>재생선을 시작으로</button>
-        <button type="button" className="st-btn st-btn-sm" onClick={() => onTime('end', time)}>재생선을 끝으로</button>
-      </div>
       {tokens.length > 1 && <div className="st-ve-split" aria-label="나눌 곳 고르기">
-        <span className="st-muted st-small">가위를 누르면 그 단어 뒤에서 나뉘어요</span>
-        <div>{tokens.map((w, n) => { const b = bounds.find(x => x.after === n + 1); return <span key={n}>{w}{b && <button type="button" aria-label={`‘${w}’ 뒤에서 나누기`} onClick={() => onSplit(b.after, b.at)}><Scissors size={12} /></button>}</span> })}</div>
+        <strong><Scissors size={17} /> 어디서 나눌까요?</strong>
+        <span className="st-muted st-small">낱말 사이의 가위를 누르면 거기서 자막이 둘로 나뉘어요.</span>
+        <div>{tokens.map((w, n) => { const b = bounds.find(x => x.after === n + 1); return <Fragment key={n}><span>{w}</span>{b && <button type="button" aria-label={`‘${w}’ 뒤에서 나누기`} title={`‘${w}’ 뒤에서 나누기`} onClick={() => onSplit(b.after, b.at)}><Scissors size={18} /></button>}</Fragment> })}</div>
       </div>}
       <div className="st-ve-tools">
-        <button type="button" className="st-btn st-btn-sm" disabled={tokens.length < 2 || !(time > c.start && time < c.end)} onClick={onSplitHere}><Scissors size={15} />재생선에서 나누기</button>
-        <button type="button" className="st-btn st-btn-sm" disabled={!next} onClick={onMerge}><Merge size={15} />다음 자막과 합치기</button>
-        <button type="button" className="st-btn st-btn-sm st-btn-danger" onClick={onDelete}><Trash2 size={15} />삭제</button>
+        <button type="button" className="st-btn" disabled={!next} onClick={onMerge}><Merge size={18} />아래 자막과 합치기</button>
+        <button type="button" className="st-btn st-btn-danger" onClick={onDelete}><Trash2 size={18} />이 자막 지우기</button>
       </div>
+      <details className="st-ve-more">
+        <summary>시간 직접 고치기</summary>
+        <div className="st-ve-times">
+          <label>시작(초)<input type="number" step="0.05" min="0" value={Number(c.start.toFixed(2))} onChange={e => onTime('start', Number(e.target.value))} /></label>
+          <label>끝(초)<input type="number" step="0.05" min="0" value={Number(c.end.toFixed(2))} onChange={e => onTime('end', Number(e.target.value))} /></label>
+          <button type="button" className="st-btn st-btn-sm" onClick={() => onTime('start', time)}>재생선을 시작으로</button>
+          <button type="button" className="st-btn st-btn-sm" onClick={() => onTime('end', time)}>재생선을 끝으로</button>
+          <button type="button" className="st-btn st-btn-sm" disabled={tokens.length < 2 || !(time > c.start && time < c.end)} onClick={onSplitHere}><Scissors size={15} />재생선에서 나누기</button>
+        </div>
+      </details>
     </div>}
   </li>
 }

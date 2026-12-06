@@ -15,7 +15,9 @@ export function SubtitleSplitControls({ cue, words, sourceTime, onSplit, disable
     <button type="button" disabled={disabled||!valid} onClick={()=>onSplit(selected.after,selected.at)}>선택한 위치에서 자막 분할</button><small>{selected.exact?'단어 발화 시간 기준':'시간은 추정값입니다. 재생하며 조정할 수 있습니다.'}</small></> : <p>한 단어인 자막은 단어 중간을 나누지 않습니다.</p>}
   </div>
 }
-export function CreatorSubtitleOverlay({ videoRef, cue, preset }) {
+// preset: a preset's name or the saved style { preset, size, y }; face: the speaker's face, so the subtitle starts off it.
+// children are laid over the same box as the picture (the editor's height handle).
+export function CreatorSubtitleOverlay({ videoRef, cue, preset, face = null, children = null }) {
   const [box,setBox] = useState(null)
   const host = useRef(null)
   useEffect(()=>{
@@ -31,6 +33,6 @@ export function CreatorSubtitleOverlay({ videoRef, cue, preset }) {
     const observer=new ResizeObserver(measure);observer.observe(container)
     return ()=>{video.removeEventListener('loadedmetadata',measure);observer.disconnect()}
   },[videoRef])
-  const layout=box&&cue?captionLayout(cue.text,box.width,preset):null
-  return <div ref={host} className="ve-subtitle-stage" style={box||{visibility:'hidden'}}>{layout&&<span className={`ve-reel-caption${layout.box?' is-box':''}`} style={{top:`${layout.y*100}%`,fontSize:layout.fontSize,fontStyle:layout.italic?'italic':'normal',WebkitTextStroke:layout.box?0:`${box.width*layout.outline*2}px black`}}>{layout.text}</span>}</div>
+  const layout=box&&cue?captionLayout(cue.text,box.width,preset,{face,aspect:box.width/box.height}):null
+  return <div ref={host} className="ve-subtitle-stage" style={box||{visibility:'hidden'}}>{layout&&<span className={`ve-reel-caption${layout.box?' is-box':''}`} style={{top:`${layout.y*100}%`,fontSize:layout.fontSize,fontStyle:layout.italic?'italic':'normal',WebkitTextStroke:layout.box?0:`${box.width*layout.outline*2}px black`}}>{layout.text}</span>}{children}</div>
 }
