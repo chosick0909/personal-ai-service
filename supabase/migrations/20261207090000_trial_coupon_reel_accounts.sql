@@ -4,9 +4,10 @@
 -- paid plan lifts it (backend/src/creator-tools/access.js, reelScopeFor).
 alter table public.coupons add column if not exists reel_accounts text[];
 
--- 20 winners, one week counted from the day each redeems it ('open_beta' plan = 7 days). No redemption deadline.
+-- Handed to 20 winners, but the coupon itself counts nobody out (no redemption limit); one week counted from the day
+-- each redeems it ('open_beta' plan = 7 days). No redemption deadline.
 insert into public.coupons (code, type, active, max_redemptions, expires_at, reel_accounts)
-values ('TRY_HOOKAI_7D', 'open_beta', true, 20, null, array[
+values ('TRY_HOOKAI_7D', 'open_beta', true, null, null, array[
   'hoho.family_jeju', 'godsaeng_daddy', 'cafe_haniwind', 'wonder_mama__', 'suntree_77', 'sunpickmom', 'liz__persuna', 'nana__fit_', 'greencious_hyeran',
   'seokdaddy_', 'skinnote___', 'skin_museum_', '_green_nari_', 'taehee.moment', 'ji_hye_king', 'jini_chaldduk', 'earth_studiooo', 'himong.shi'])
 on conflict (code) do nothing;
