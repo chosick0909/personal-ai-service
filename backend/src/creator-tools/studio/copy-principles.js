@@ -37,7 +37,7 @@ export const coverHint = name => COVER_PRINCIPLES.find(p => p.name === name)?.hi
 // course, the client's reels-script / reels-hook-generator skills). Working principles only: no sample sentences.
 // What a script is worth is what it says, not only how it flows (client feedback, 2026-12-08: the reference's structure
 // was kept well, the content filling it was thin). Used by every script version, the reference one included.
-export const CONTENT_PRINCIPLE = '대본의 알맹이(약속의 답이 되는 특징·이유·방법·사례 하나하나)는 이 영상의 시청자가 "몰랐네" 또는 "딱 내 얘기네" 하고 반응할 내용이어야 합니다. 시청자가 이미 아는 당연한 말, 구체적인 행동 없이 태도·원칙만 말하는 것, 약속의 답이 아닌 주변 정보는 알맹이가 아닙니다. 알맹이마다 눈에 보이는 행동·장면·숫자로 쓰고, 대부분의 사람이 하는 것과 무엇이 다른지, 그래서 무엇이 달라지는지가 드러나게 합니다. 알맹이는 수강생이 준 경험·사실에서 먼저 찾고, 그다음 fieldKnowledge(이 분야 시청자가 원하고 걱정하는 것)와 research에서 약속에 답이 되는 것만 고릅니다. 이 분야에서 널리 통하는 방법·관찰은 화자의 경험이나 수치인 것처럼 꾸미지 않는 한 알맹이로 쓸 수 있습니다.'
+export const CONTENT_PRINCIPLE = '대본의 알맹이(약속의 답이 되는 특징·이유·방법·사례 하나하나)는 이 영상의 시청자가 "몰랐네" 또는 "딱 내 얘기네" 하고 반응할 내용이어야 합니다. 시청자가 이미 아는 당연한 말, 구체적인 행동 없이 태도·원칙만 말하는 것, 약속의 답이 아닌 주변 정보는 알맹이가 아닙니다. 알맹이는 눈에 보이는 행동·장면·숫자로 쓰고, 대부분의 사람이 하는 것과 무엇이 다른지가 그 한마디에서 드러나게 합니다. 알맹이의 값은 설명을 덧붙여서가 아니라 무엇을 고르느냐에서 나옵니다: 같은 분량 안에서 더 값진 내용을 고르고, 값을 높이려고 문장과 줄을 늘리지 않습니다. 이 시청자가 지금 자기 자리에서 쓸 수 있는 내용을 고르고, 시청자에게 되는지조차 확실하지 않아 먼저 확인하라는 단서를 달아야만 말할 수 있는 내용은 알맹이로 고르지 않습니다. 알맹이는 수강생이 준 경험·사실에서 먼저 찾고, 그다음 fieldKnowledge(이 분야 시청자가 원하고 걱정하는 것)와 research에서 약속에 답이 되는 것만 고릅니다. 이 분야에서 널리 통하는 방법·관찰은 화자의 경험이나 수치인 것처럼 꾸미지 않는 한 알맹이로 쓸 수 있습니다.'
 export const SCRIPT_PRINCIPLES = [
   { name: '한 영상, 한 약속', how: '썸네일과 첫 문장이 내건 약속 하나를 끝까지 따라갑니다. 다른 장점·정보는 그 약속을 받칠 때만 넣고, 따로 노는 내용은 뺍니다.' },
   { name: '알맹이의 값', how: CONTENT_PRINCIPLE },

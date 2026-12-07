@@ -25,6 +25,9 @@ const OUTPUT = '결과는 JSON 하나로만: {"findings":[{"text":"찾은 내용
 // A search that only matched the topic's words brought back rules and policy notes next to the topic (a reel on
 // "people who keep earning on Instagram" got disclosure rules), and the plan was then written around those.
 const ON_TOPIC = '주제가 묻는 것에 답이 되는 내용만 찾습니다. 주제의 낱말이 들어 있다는 이유만으로, 주제의 답이 아닌 주변 정보를 넣지 않습니다.'
+// The viewers are in Korea: a search that leaned on a platform's global help pages brought back features that are not
+// open there, and the script then had to tell viewers to "check whether it works for you" line after line.
+const FOR_VIEWER = '이 영상의 시청자는 한국에 사는 사람입니다. 한국에서 지금 실제로 쓸 수 있고 통하는 내용을 한국어 자료에서 먼저 찾고, 한국 시청자가 쓸 수 없거나 쓸 수 있는지 확인되지 않는 것은 넣지 않습니다.'
 const SEARCHES = {
   product: [
     ['facts', '이 제품의 공식 정보를 찾습니다: 무엇을 하는 제품인지, 구성품(본품과 함께 들어 있는 도구·증정품), 제조사가 안내하는 사용법, 주요 성분·특징. 브랜드 공식몰과 판매 상세페이지를 우선 보고, 판매처마다 다르게 적힌 것은 그대로 구분합니다.'],
@@ -38,7 +41,9 @@ const SEARCHES = {
     ['facts', '이 주제가 시청자에게 약속하는 답(방법·기준·이유·특징)이 되는 구체적인 내용을 찾습니다: 실제로 해 본 사람과 현업 전문가가 공개한 방법, 기준, 순서, 숫자, 흔한 실수와 그 이유. 건강·법·돈처럼 틀리면 해가 되는 사실은 공공기관·학회·전문가 자료로 확인하고, 조건과 한계가 있으면 함께 적습니다.'],
     ['reviews', '이 주제에 대해 사람들이 흔히 잘못 알고 있는 것, 자주 묻는 질문, 실제로 해 본 사람들의 경험담을 찾습니다.'],
   ],
-  experience: [['facts', '이 경험·이야기와 관련해 시청자가 알아 두면 좋은 사실과 사람들이 흔히 겪는 상황·고민을 찾습니다.']],
+  // The substance of a story is the speaker's own; what a search can add is the viewer's side of it. Asked for "facts
+  // worth knowing", it brought back a platform's eligibility and disclosure rules, and the script was built on those.
+  experience: [['facts', '이 이야기의 알맹이는 화자 본인의 경험이므로, 조사는 그 이야기를 들을 시청자 쪽을 찾습니다: 같은 일을 두고 사람들이 실제로 겪는 상황, 망설이거나 미루는 이유, 자주 하는 말과 질문을 경험담·커뮤니티·댓글에서 그 말투 그대로 찾습니다. 화자의 경험을 대신 채울 일반 정보(제도·규정·서비스 이용 안내)는 이 이야기의 재료가 아니므로 찾지 않습니다.']],
   other: [['facts', '이 주제의 확인된 사실과 사람들이 흔히 궁금해하는 점을 찾습니다.']],
 }
 export const synthesisSchema = { type: 'object', additionalProperties: false, required: ['viewerQuestions', 'avoid', 'unconfirmed'], properties: {
@@ -75,7 +80,7 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   const model = process.env.OPENAI_SEARCH_MODEL?.trim() || getOpenAIModels().variationModel
   // The searches for one topic run side by side; one that fails leaves the others.
   const results = await Promise.all(SEARCHES[kind].map(([part, task]) => providers.call('openai', `studio-research-${part}`, () => client().responses.create({
-    model, tools: [{ type: 'web_search', search_context_size: 'high' }], input: `숏폼 릴스 기획에 쓸 자료를 웹에서 조사합니다. 대본은 쓰지 않습니다.\n${task}\n${ON_TOPIC}\n${OUTPUT}\n\n${target}`,
+    model, tools: [{ type: 'web_search', search_context_size: 'high' }], input: `숏폼 릴스 기획에 쓸 자료를 웹에서 조사합니다. 대본은 쓰지 않습니다.\n${task}\n${ON_TOPIC}\n${FOR_VIEWER}\n${OUTPUT}\n\n${target}`,
   })).then(response => ({ part, items: findings(parseModelJson(response?.output_text || '')), cites: citations(response) })).catch(() => ({ part, items: [], cites: [] }))))
   const factItems = results.filter(r => r.part === 'facts').flatMap(r => r.items).slice(0, 10)
   const reviewItems = results.filter(r => r.part === 'reviews').flatMap(r => r.items).slice(0, 8)
@@ -85,7 +90,7 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
     kind,
     subject: clean(plan?.subject, 200),
     // Facts say where they come from, so a seller's wording is not mistaken for the maker's instructions.
-    facts: factItems.map(f => f.official ? f.text : `(판매처·후기 정보) ${f.text}`),
+    facts: factItems.map(f => f.official ? f.text : `(${kind === 'product' || kind === 'place_service' ? '판매처·후기 정보' : '경험담·커뮤니티 글'}) ${f.text}`),
     reviews: reviewItems.map(r => r.text),
     unconfirmed: list(summary?.unconfirmed, 200, 5),
     viewerQuestions: list(summary?.viewerQuestions, 200, 5),

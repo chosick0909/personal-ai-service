@@ -137,6 +137,31 @@ test('version A that folds the reference into too few words is caught, and the b
   assert.deepEqual(value.options[0].lines.map(l => l.spoken), full.segments.flatMap(g => g.lines.map(l => l.spoken)), 'the last rewrite folded the reference again, so the earlier full draft is kept')
 })
 
+test('version A that runs well past the reference length is caught and written again at the reference length', async () => {
+  const db = fakeDb()
+  const ref = ['처음엔 아무것도 몰라서 정말 막막했고 하루하루가 불안했어요.', '그러다 한 가지를 바꾸고 나서 모든 게 달라지기 시작했어요.', '지금은 그 방법을 다른 분들께 알려드리고 있어요.']
+  db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: ref.join('\n'), source: 'audio' } }
+  const calls = []
+  const session = { id: 's1', user_id: 'u1', mode: 'single', brief: 'b', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } },
+    topic: { title: 't', facts: [], category: '일상', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['script'] }, thumbnail: { options: [{ text: 'x' }], chosen: 0 } }
+  const line = spoken => ({ part: 'body', spoken, onScreen: '' })
+  const fit = { segments: [{ sources: ref.slice(0, 1), job: '막막함', lines: [line('처음엔 뭘 해야 할지 몰라서 막막하고 불안했어요.')] }, { sources: ref.slice(1), job: '전환과 결과', lines: [line('그러다 사진 하나를 바꿨는데 그때부터 달라졌어요.'), line('지금은 그 방법을 다른 분들께 나눠요.')] }] }
+  const long = { segments: [{ sources: ref.slice(0, 1), job: '막막함', lines: [line('처음엔 뭘 해야 할지 몰라서 막막하고 불안했어요.'), line('물론 사람마다 다를 수 있고, 여러분 계정에서도 되는지는 먼저 확인해 보셔야 해요.'), line('그래도 저는 매일 아침 일어나서 숫자를 확인하고 메모장에 하나씩 적어 두는 일을 석 달 동안 했어요.')] }, { sources: ref.slice(1), job: '전환과 결과', lines: fit.segments[1].lines }] }
+  const drafts = [long, fit]
+  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema) => { calls.push({ op, instructions, schema })
+    if (schema.properties.changed) return { changed: [] }
+    if (schema.properties.awkward) return { awkward: [] }
+    if (schema.properties.weak) return { weak: [] }
+    if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, ...drafts[calls.filter(c => c.schema.properties.segments).length - 1], why: 'w', placeholders: [] }
+    return { options: [{ label: 'B', why: 'w', lines: [line('b1'), line('b2')] }], placeholders: [] } } })
+  const { value } = await generateStage({ db, makeProviders }, session, 'script')
+  const writes = calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments)
+  assert.equal(writes.length, 2, 'one rewrite for the length, then nothing left to fix')
+  assert.match(writes[1].instructions, /전체 분량이 레퍼런스보다 김\(원문 \d+자, 지금 \d+자\)/)
+  assert.match(writes[1].instructions, /특히 긴 구간: "처음엔 아무것도 몰라서/)
+  assert.deepEqual(value.options[0].lines.map(l => l.spoken), fit.segments.flatMap(g => g.lines.map(l => l.spoken)))
+})
+
 test('a long version A keeps every line up to its ending, past the old 24-line cut', async () => {
   const db = fakeDb()
   const ref = Array.from({ length: 30 }, (_, i) => `레퍼런스 ${i + 1}번째 문장입니다`)
