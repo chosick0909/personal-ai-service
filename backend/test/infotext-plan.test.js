@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FRAMES, GROUPS, groupOf, frameById, rechunk, planOnVideo, applyWriting, cleanDecor, timeline, toOutput, toSource, plainText, pictureNotes } from '../../shared/infotext/index.mjs'
 
-test('편집 틀: 108 frames in 9 tabs, each with a drawing function and a subtitle size', () => {
-  assert.equal(FRAMES.length, 108)
-  assert.deepEqual(GROUPS.map(([id]) => [id, FRAMES.filter(f => groupOf(f) === id).length]), [['base', 16], ['beauty', 24], ['skin', 12], ['hair', 16], ['living', 15], ['couple', 14], ['aimkt', 5], ['fashion', 4], ['edit', 2]])
-  assert.equal(new Set(FRAMES.map(f => f.id)).size, 108)
+test('편집 틀: 110 frames in 9 tabs, each with a drawing function and a subtitle size', () => {
+  assert.equal(FRAMES.length, 110)
+  assert.deepEqual(GROUPS.map(([id]) => [id, FRAMES.filter(f => groupOf(f) === id).length]), [['base', 16], ['beauty', 24], ['skin', 12], ['hair', 16], ['living', 17], ['couple', 14], ['aimkt', 5], ['fashion', 4], ['edit', 2]])
+  assert.equal(new Set(FRAMES.map(f => f.id)).size, 110)
   for (const f of FRAMES) assert.ok(typeof f.draw === 'function' && f.chunk?.maxChars > 0, f.id)
   assert.equal(frameById('beauty01').name, '뷰티01')
 })

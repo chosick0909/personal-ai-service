@@ -1,4 +1,4 @@
-// 편집 틀 (infotext frames): 108 ways to put the title, subtitles, emphasis, cards and closing on a talking video.
+// 편집 틀 (infotext frames): 110 ways to put the title, subtitles, emphasis, cards and closing on a talking video.
 // The drawing code comes from the infotext studio kits (see tools/infotext/build.mjs); this file is the one door to it
 // for the page preview and the server render, so both draw the same picture.
 import { Core } from './core.mjs'
