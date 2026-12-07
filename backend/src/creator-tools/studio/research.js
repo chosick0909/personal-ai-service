@@ -24,7 +24,9 @@ export const kindPrompt = `brief(수강생이 쓴 글)와 topic이 다루는 대
 const OUTPUT = '결과는 JSON 하나로만: {"findings":[{"text":"찾은 내용 하나(한 문장)","source":"그 내용을 확인한 페이지 주소","official":true}]} official은 제조사·브랜드 공식몰·공식 페이지·공공기관이면 true, 판매처·후기·블로그·커뮤니티면 false. 광고성 과장과 출처를 확인할 수 없는 수치는 넣지 않고, 찾지 못하면 빈 배열로 둡니다.'
 // A search that only matched the topic's words brought back rules and policy notes next to the topic (a reel on
 // "people who keep earning on Instagram" got disclosure rules), and the plan was then written around those.
-const ON_TOPIC = '주제가 묻는 것에 답이 되는 내용만 찾습니다. 주제의 낱말이 들어 있다는 이유만으로, 주제의 답이 아닌 주변 정보를 넣지 않습니다.'
+// Told only to stay on topic, the search still returned disclosure rules and eligibility conditions, each with a clause
+// of its own added on the end saying this is what the topic's people have in common.
+const ON_TOPIC = '주제가 묻는 것에 답이 되는 내용만 찾습니다. 주제의 낱말이 들어 있다는 이유만으로, 주제의 답이 아닌 주변 정보를 넣지 않습니다. 출처가 그 내용을 주제가 묻는 것의 답으로 직접 말한 경우에만 넣고, 다른 이야기를 하는 자료에 "그래서 이것이 주제의 답"이라는 풀이를 덧붙여 넣지 않습니다. 주제를 다루는 사람이라면 누구나 지켜야 하는 규정·약관·자격 조건·표시 의무는 주제가 바로 그것을 묻는 경우에만 찾습니다.'
 // The viewers are in Korea: a search that leaned on a platform's global help pages brought back features that are not
 // open there, and the script then had to tell viewers to "check whether it works for you" line after line.
 const FOR_VIEWER = '이 영상의 시청자는 한국에 사는 사람입니다. 한국에서 지금 실제로 쓸 수 있고 통하는 내용을 한국어 자료에서 먼저 찾고, 한국 시청자가 쓸 수 없거나 쓸 수 있는지 확인되지 않는 것은 넣지 않습니다.'
@@ -38,7 +40,7 @@ const SEARCHES = {
     ['reviews', '실제 이용자·방문자 후기를 찾습니다. 자주 나오는 좋은 점, 아쉬운 점, 이용 요령, 가기 전에 망설인 이유를 후기 속 말투 그대로 짧게 정리합니다.'],
   ],
   information: [
-    ['facts', '이 주제가 시청자에게 약속하는 답(방법·기준·이유·특징)이 되는 구체적인 내용을 찾습니다: 실제로 해 본 사람과 현업 전문가가 공개한 방법, 기준, 순서, 숫자, 흔한 실수와 그 이유. 건강·법·돈처럼 틀리면 해가 되는 사실은 공공기관·학회·전문가 자료로 확인하고, 조건과 한계가 있으면 함께 적습니다.'],
+    ['facts', '이 주제가 시청자에게 약속하는 답(방법·기준·이유·특징)이 되는 구체적인 내용을 찾습니다: 실제로 해 본 사람과 현업 전문가가 공개한 방법, 기준, 순서, 숫자, 흔한 실수와 그 이유. 그렇게 찾은 내용 가운데 건강·법·돈처럼 틀리면 해가 되는 사실은 공공기관·학회·전문가 자료로 맞는지 확인하고, 조건과 한계가 있으면 함께 적습니다.'],
     ['reviews', '이 주제에 대해 사람들이 흔히 잘못 알고 있는 것, 자주 묻는 질문, 실제로 해 본 사람들의 경험담을 찾습니다.'],
   ],
   // The substance of a story is the speaker's own; what a search can add is the viewer's side of it. Asked for "facts
