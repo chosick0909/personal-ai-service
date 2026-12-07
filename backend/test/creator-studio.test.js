@@ -675,3 +675,26 @@ test('a script line that tells the viewer nothing new is named by an independent
   assert.match(calls[2].instructions, /알맹이가 약한 줄 "규칙을 지킵니다"/)
   assert.equal(value.options[0].lines[1].spoken, '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다')
 })
+
+test('when the extra reads fail, the plan goes on as before: an answer is filed as an answer and the script is kept', async () => {
+  const db = fakeDb()
+  db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'script', brief: 'b', topic: { title: 't', facts: [], askedStages: ['script'] }, job_status: 'idle', placeholders: [],
+    ask: { stage: 'script', index: 0, questions: [{ key: 'k1', question: 'q1', chips: [] }, { key: 'k2', question: 'q2', chips: [] }] } })
+  const deps = { db, schedule: () => {}, makeProviders: () => ({ json: async () => { throw new Error('timeout') } }) }
+  const reply = await answerAsk(deps, db.tables.studio_sessions.get('s1'), '직접 적은 답')
+  assert.equal(reply.resumed, false); assert.equal(reply.reply.content, 'q2')
+  assert.deepEqual(db.tables.studio_sessions.get('s1').topic.facts, ['k1: 직접 적은 답'])
+  // The read of the script's substance failing leaves the draft as written.
+  const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
+  const writes = []
+  const gen = { db, makeProviders: () => ({ json: async (op, instructions) => { if (op === 'studio-script-content') throw new Error('timeout')
+    writes.push(instructions); return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label: 'a', why: 'w', lines: [line('hook', '하나'), line('body', '둘')] }], placeholders: [] } } }) }
+  const { value } = await generateStage(gen, { id: 's2', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: 't', facts: [], category: '피부', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, placeholders: [] }, 'script')
+  assert.equal(writes.length, 1); assert.equal(value.options[0].lines.length, 2)
+  // A correction with no rewritten title keeps the title and still records what was set straight.
+  const { applyCorrection } = await import('../src/creator-tools/studio/engine.js')
+  db.tables.studio_sessions.set('s3', { id: 's3', user_id: 'u1', topic: { title: '원래 제목', facts: ['f'], research: { facts: [] } } })
+  const topic = await applyCorrection({ db }, db.tables.studio_sessions.get('s3'), { corrected: true, said: '바른 뜻', title: '' })
+  assert.equal(topic.title, '원래 제목'); assert.deepEqual(topic.corrections, ['바른 뜻']); assert.deepEqual(topic.facts, ['f']); assert.equal('research' in topic, false)
+  assert.equal((await applyCorrection({ db }, db.tables.studio_sessions.get('s3'), { corrected: true, said: '', title: 'x' })).corrections.length, 1, 'nothing said, nothing changed')
+})
