@@ -457,6 +457,22 @@ test('first lines and scripts are written by the script principles, with the for
   assert.ok(HOOK_PRINCIPLES.length >= 4)
 })
 
+test('what the search brought back beside the topic is taken out before the plan sees it; a product keeps everything found about it', async () => {
+  const { researchTopic } = await import('../src/creator-tools/studio/research.js')
+  const client = () => ({ responses: { create: async ({ input }) => ({ output_text: JSON.stringify({ findings: /흔히 잘못 알고/.test(input.split('\n')[1]) ? []
+    : [{ text: '수익원을 협찬 하나에 두지 않고 공동구매·구독으로 나눈다', source: 'https://a.example.com/1', official: false }, { text: '대가를 받으면 광고 표시를 해야 하므로 이것이 꾸준히 버는 사람의 특징이다', source: 'https://b.example.com/2', official: true }] }), output: [] }) } })
+  const summaries = []
+  const providers = kind => ({ call: (_p, _op, fn) => fn(), json: async (op, _i, input) => op === 'studio-research-kind' ? { kind, subject: 's', searchName: 's' }
+    : (summaries.push(input), { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [1] }) })
+  const session = { id: 's30', brief: '인스타로 꾸준히 돈 버는 사람들의 특징', topic: { title: '인스타로 꾸준히 돈 버는 사람들의 특징', facts: [] } }
+  const info = await researchTopic(providers('information'), session, { client, readPage: async () => '' })
+  assert.deepEqual(info.facts, ['(경험담·커뮤니티 글) 수익원을 협찬 하나에 두지 않고 공동구매·구독으로 나눈다'])
+  assert.equal(summaries[0].topic, '인스타로 꾸준히 돈 버는 사람들의 특징', 'the second reader is told what the topic asks')
+  assert.deepEqual(summaries[0].facts.map(f => f.n), [0, 1])
+  const product = await researchTopic(providers('product'), session, { client, readPage: async () => '' })
+  assert.equal(product.facts.length, 2)
+})
+
 test('before the first draft 훅ai sets the field and looks the topic up once by kind (a product: its sales page and real buyers\' reviews); later stages reuse it', async () => {
   const { prepareTopic, researchTopic } = await import('../src/creator-tools/studio/research.js')
   const db = fakeDb()

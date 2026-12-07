@@ -40,7 +40,9 @@ const SEARCHES = {
     ['reviews', '실제 이용자·방문자 후기를 찾습니다. 자주 나오는 좋은 점, 아쉬운 점, 이용 요령, 가기 전에 망설인 이유를 후기 속 말투 그대로 짧게 정리합니다.'],
   ],
   information: [
-    ['facts', '이 주제가 시청자에게 약속하는 답(방법·기준·이유·특징)이 되는 구체적인 내용을 찾습니다: 실제로 해 본 사람과 현업 전문가가 공개한 방법, 기준, 순서, 숫자, 흔한 실수와 그 이유. 그렇게 찾은 내용 가운데 건강·법·돈처럼 틀리면 해가 되는 사실은 공공기관·학회·전문가 자료로 맞는지 확인하고, 조건과 한계가 있으면 함께 적습니다.'],
+    // A health topic that promised a method came back as cautions and limits only (when to stop, who should not), and the
+    // cover then promised "how far is safe" in place of the method.
+    ['facts', '이 주제가 시청자에게 약속하는 답 그 자체를 찾습니다: 주제가 방법을 약속하면 따라 할 수 있는 구체적인 동작·순서·요령을, 특징·이유·기준을 약속하면 그 특징·이유·기준을, 숫자와 흔한 실수까지. 그 일을 직접 해 왔거나 가르치는 현업 전문가가 설명한 내용을 우선합니다. 주의할 점·하면 안 되는 경우·한계는 답이 아니라 답에 붙는 조건이므로, 답을 먼저 찾고 그 답에 해당하는 조건만 함께 적습니다. 건강·법·돈처럼 틀리면 해가 되는 답은 전문가·공공기관 자료에서 확인되는 것만 넣습니다.'],
     ['reviews', '이 주제에 대해 사람들이 흔히 잘못 알고 있는 것, 자주 묻는 질문, 실제로 해 본 사람들의 경험담을 찾습니다.'],
   ],
   // The substance of a story is the speaker's own; what a search can add is the viewer's side of it. Asked for "facts
@@ -48,9 +50,9 @@ const SEARCHES = {
   experience: [['facts', '이 이야기의 알맹이는 화자 본인의 경험이므로, 조사는 그 이야기를 들을 시청자 쪽을 찾습니다: 같은 일을 두고 사람들이 실제로 겪는 상황, 망설이거나 미루는 이유, 자주 하는 말과 질문을 경험담·커뮤니티·댓글에서 그 말투 그대로 찾습니다. 화자의 경험을 대신 채울 일반 정보(제도·규정·서비스 이용 안내)는 이 이야기의 재료가 아니므로 찾지 않습니다.']],
   other: [['facts', '이 주제의 확인된 사실과 사람들이 흔히 궁금해하는 점을 찾습니다.']],
 }
-export const synthesisSchema = { type: 'object', additionalProperties: false, required: ['viewerQuestions', 'avoid', 'unconfirmed'], properties: {
-  viewerQuestions: { type: 'array', items: { type: 'string' } }, avoid: { type: 'array', items: { type: 'string' } }, unconfirmed: { type: 'array', items: { type: 'string' } } } }
-export const synthesisPrompt = `조사한 내용(facts: 공식·판매처 정보, reviews: 후기)을 보고 기획에 쓸 정리를 합니다. viewerQuestions: 이 대상에 대해 시청자가 궁금해하거나 망설이는 점 최대 5개(후기에서 되풀이된 것을 우선). avoid: 표시·광고 규정이나 사실 확인 때문에 영상에서 단정하면 안 되는 표현 최대 5개. unconfirmed: 영상에 중요한데 공식 정보로 확인하지 못한 것(구성품, 사용법 등) 최대 5개.`
+export const synthesisSchema = { type: 'object', additionalProperties: false, required: ['viewerQuestions', 'avoid', 'unconfirmed', 'offTopic'], properties: {
+  viewerQuestions: { type: 'array', items: { type: 'string' } }, avoid: { type: 'array', items: { type: 'string' } }, unconfirmed: { type: 'array', items: { type: 'string' } }, offTopic: { type: 'array', items: { type: 'integer' } } } }
+export const synthesisPrompt = `조사한 내용(facts: 공식·판매처 정보, reviews: 후기)을 보고 기획에 쓸 정리를 합니다. viewerQuestions: 이 대상에 대해 시청자가 궁금해하거나 망설이는 점 최대 5개(후기에서 되풀이된 것을 우선). avoid: 표시·광고 규정이나 사실 확인 때문에 영상에서 단정하면 안 되는 표현 최대 5개. unconfirmed: 영상에 중요한데 공식 정보로 확인하지 못한 것(구성품, 사용법 등) 최대 5개. offTopic: facts 가운데 주제(topic)가 시청자에게 약속한 것의 답도, 그 답에 붙는 주의·조건도 아닌 것의 번호(n). 주제를 다루는 사람이라면 누구나 지켜야 하는 규정·자격 조건·표시 의무(주제가 바로 그것을 묻는 경우는 제외)와, 주제의 낱말만 겹치고 다른 이야기를 하는 내용이 여기에 듭니다. 내용 끝에 "그래서 이것이 주제의 답"이라는 풀이가 붙어 있어도 내용 자체로 판단합니다. 없으면 [].`
 
 export const categorySchema = { type: 'object', additionalProperties: false, required: ['category'], properties: { category: { type: 'string', enum: SUCCESS_REEL_CATEGORIES } } }
 
@@ -84,9 +86,14 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   const results = await Promise.all(SEARCHES[kind].map(([part, task]) => providers.call('openai', `studio-research-${part}`, () => client().responses.create({
     model, tools: [{ type: 'web_search', search_context_size: 'high' }], input: `숏폼 릴스 기획에 쓸 자료를 웹에서 조사합니다. 대본은 쓰지 않습니다.\n${task}\n${ON_TOPIC}\n${FOR_VIEWER}\n${OUTPUT}\n\n${target}`,
   })).then(response => ({ part, items: findings(parseModelJson(response?.output_text || '')), cites: citations(response) })).catch(() => ({ part, items: [], cites: [] }))))
-  const factItems = results.filter(r => r.part === 'facts').flatMap(r => r.items).slice(0, 10)
+  const found = results.filter(r => r.part === 'facts').flatMap(r => r.items).slice(0, 10)
   const reviewItems = results.filter(r => r.part === 'reviews').flatMap(r => r.items).slice(0, 8)
-  const summary = await providers.json('studio-research-summary', synthesisPrompt, { subject: plan?.subject, facts: factItems, reviews: reviewItems.map(r => r.text) }, [], synthesisSchema).catch(() => null)
+  const summary = await providers.json('studio-research-summary', synthesisPrompt, { topic: about.topic, brief: brief.slice(0, 600), ...(corrections.length ? { corrections } : {}), subject: plan?.subject, facts: found.map((f, n) => ({ n, ...f })), reviews: reviewItems.map(r => r.text) }, [], synthesisSchema).catch(() => null)
+  // A second reader takes out what the search brought back beside the topic (the searcher, asked to stay on topic,
+  // still returned disclosure rules with "so this is what they have in common" written on the end). A product or a
+  // place is itself the topic, so everything found about it stays.
+  const off = kind === 'product' || kind === 'place_service' || !Array.isArray(summary?.offTopic) ? [] : summary.offTopic
+  const factItems = found.filter((_, n) => !off.includes(n))
   return {
     brief,
     kind,
