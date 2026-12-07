@@ -5,7 +5,7 @@ import { COVER_PRINCIPLES, COVER_PRINCIPLE_NAMES, coverHint } from './copy-princ
 import { canOpenReel } from '../success-reel-analysis.js'
 import { isCarousel } from '../success-reels.js'
 import { fieldKnowledge } from './knowledge.js'
-import { ungroundedQuotes, registerFormat, ASK_RULE, NO_QUESTIONS, parseAsks } from './engine.js'
+import { ungroundedQuotes, registerFormat, ASK_RULE, NO_QUESTIONS, parseAsks, correctionsContext, correctionsOf } from './engine.js'
 import { CAROUSEL_TEMPLATES, CAROUSEL_TEMPLATE_IDS, carouselTemplate, MAX_CAROUSEL_SLIDES, COVER_KICKER_LIMIT, COVER_TITLE_LIMIT, slideOverflows, slideLength, longLines } from '../../../../shared/carousel-templates.mjs'
 
 // 캐러셀 만들기: a plan (studio_sessions) whose format is 'carousel'. It shares the reel plan's topic conversation,
@@ -91,6 +91,8 @@ function context(row, resolved, extras = {}) {
   const research = row.topic?.research
   return {
     brief: row.brief,
+    // What the student set straight after an answer showed 훅ai had misread the topic (engine.js, answerAsk).
+    ...correctionsContext(row),
     attachments: (row.attachments || []).filter(a => a?.name).map(a => ({ name: a.name, content: String(a.content || '').slice(0, 3000) })),
     ...(row.topic?.requests?.length ? { requests: { note: '수강생이 적은 만들기 요청. 모든 단계에서 지킵니다(주제가 아님).', items: row.topic.requests } } : {}),
     topic: row.topic ? { title: row.topic.title, category: row.topic.category, ...(row.topic.angle ? { angle: row.topic.angle } : {}), ...(row.topic.promise ? { promise: row.topic.promise } : {}), ...(row.topic.audience ? { audience: row.topic.audience } : {}), ...(row.topic.facts?.length ? { facts: row.topic.facts } : {}) } : null,
@@ -98,7 +100,7 @@ function context(row, resolved, extras = {}) {
     ...(row.topic?.answers?.length ? { answers: row.topic.answers } : {}),
     research: research && !research.failed ? { subject: research.subject, facts: research.facts, reviews: research.reviews || [], unconfirmed: research.unconfirmed || [], viewerQuestions: research.viewerQuestions, avoid: research.avoid } : null,
     sources: Object.fromEntries(Object.entries(resolved).map(([slot, s]) => [slot, { from: s.label, ...s.excerpt }])),
-    coverReading: row.cover?.plan?.terms?.length ? { terms: row.cover.plan.terms, purpose: row.cover.plan.purpose, promise: row.cover.plan.promise } : null,
+    coverReading: !correctionsOf(row).length && row.cover?.plan?.terms?.length ? { terms: row.cover.plan.terms, purpose: row.cover.plan.purpose, promise: row.cover.plan.promise } : null,
     cover: chosenCover(row),
     body: chosenBody(row),
     slides: row.slides?.items?.map(s => ({ role: s.role, heading: s.heading, text: s.text })) || null,

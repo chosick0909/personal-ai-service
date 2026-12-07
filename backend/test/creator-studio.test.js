@@ -81,7 +81,7 @@ test('stage generation normalizes 훅ai output and keeps placeholders', async ()
     if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, segments: calls.filter(c => c.schema.properties.segments).length === 1 ? segments.slice(0, 1) : segments, why: '판정형', placeholders: ['[제품 A]', ''] }
     return { options: [{ label: '판정으로 설득', why: '빠름', lines: [{ part: 'hook', spoken: '안 사요. 번들거리면 끝.', onScreen: '안 사요', seconds: 3 }, { part: 'body', spoken: '[제품 B]? 안 사요.', onScreen: '', seconds: 500 }, { part: 'weird', spoken: '', onScreen: '', seconds: 2 }] }], placeholders: ['[제품 B]'] } } })
   const { value, placeholders } = await generateStage({ db, makeProviders }, session, 'script')
-  assert.deepEqual(calls.map(c => c.op).sort(), ['studio-script', 'studio-script', 'studio-script', 'studio-script-check', 'studio-script-read'], 'A is written, rewritten, checked segment by segment and read aloud; B and C once alongside')
+  assert.deepEqual(calls.map(c => c.op).sort(), ['studio-script', 'studio-script', 'studio-script', 'studio-script-check', 'studio-script-content', 'studio-script-content', 'studio-script-read'], 'A is written, rewritten, checked segment by segment, read aloud and read for what it says; B and C once alongside, read for what they say')
   assert.deepEqual(calls.find(c => c.op === 'studio-script-read').input.segments, [{ reference: ['안 사요. 너무 약해요.', '효과가 약해서 안 사요.'], lines: ['안 사요. 번들거려서요.'] }, { reference: ['사는 건 하나예요.'], lines: ['[제품 A] 하나만 사요.'] }], 'the read-aloud check hears the whole script with the reference each segment followed')
   assert.equal(calls[0].input.sources.hook.formula, analysis.hook.formula)
   assert.equal(calls[0].input.hook, null, 'the script writes its own first line; one from an earlier draft is not handed back')
@@ -164,7 +164,7 @@ test('a reference that says only a line is followed by its steps, not sentence b
   const makeProviders = () => ({ json: async (op, _i, input, _f, schema) => { calls.push({ op, input, schema })
     return { questions: [], options: [{ label: 'a', why: 'w', lines: [line('hook', '하나'), line('body', '둘')] }, { label: 'b', why: 'w', lines: [line('hook', '셋'), line('body', '넷')] }], placeholders: [] } } })
   const { value } = await generateStage({ db, makeProviders }, session, 'script')
-  assert.deepEqual(calls.map(c => c.op), ['studio-script'], 'one call writes the three versions')
+  assert.deepEqual(calls.map(c => c.op), ['studio-script', 'studio-script-content'], 'one call writes the three versions, one reads what they say')
   assert.equal(calls[0].input.referenceSentences, undefined)
   assert.deepEqual(value.options.map(o => [o.label, Boolean(o.reference)]), [['레퍼런스 공식 그대로', true], ['b', false]])
 })
@@ -406,7 +406,7 @@ test('a chat revision is written before it is described, and one that misses a s
   assert.equal(calls.length, 2)
   assert.match(calls[1].instructions, /단어는 한 번만/)
   assert.equal(revised.meta.proposal.text, '고친 결과')
-  assert.deepEqual(Object.keys(calls[0].schema.properties), ['proposal', 'reply', 'chips'], 'the reply is written after the revision')
+  assert.deepEqual(Object.keys(calls[0].schema.properties), ['reading', 'proposal', 'reply', 'chips'], 'the message is read first, and the reply is written after the revision')
   const p = Object.keys(calls[0].schema.properties.proposal.properties)
   assert.ok(p.indexOf('requests') > p.indexOf('text') && p.indexOf('summary') > p.indexOf('requests'), 'the check reads the finished text')
 })
@@ -417,7 +417,8 @@ test('first lines and scripts are written by the script principles, with the for
   const calls = []
   const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
   const draft = risks => ({ questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: risks }, options: [{ label: 'a', why: 'w', lines: [line('hook', '첫 줄'), line('body', '둘째 줄'), line('cta', '끝')] }], placeholders: [] })
-  const deps = { db, makeProviders: () => ({ json: async (_op, instructions, input, _frames, _schema, shared) => { calls.push({ instructions, input, shared }); return calls.length === 1 ? draft(['쓰는 모습 보여드릴게요: 예고만 함']) : draft([]) } }) }
+  const deps = { db, makeProviders: () => ({ json: async (op, instructions, input, _frames, _schema, shared) => { if (op !== 'studio-script') return { weak: [] }
+    calls.push({ instructions, input, shared }); return calls.length === 1 ? draft(['쓰는 모습 보여드릴게요: 예고만 함']) : draft([]) } }) }
   const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: 't', facts: [], category: '피부', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, hook: { options: [{ spoken: '첫 줄' }], chosen: 0 }, placeholders: [] }
   const { value } = await generateStage(deps, session, 'script')
   for (const p of SCRIPT_PRINCIPLES) assert.ok(calls[0].instructions.includes(p.name), p.name)
@@ -605,4 +606,72 @@ test('a revision from the chat is applied where the plan is; a caption or cover 
   assert.equal(proposalPatch({ stage: 'script', script: { options: [] }, caption: null }, caption), null)
   assert.equal(proposalPatch({ stage: 'done', script: null }, { stage: 'script', lines: [{ spoken: '하나' }] }), null)
   assert.equal(proposalPatch({ stage: 'done' }, null), null)
+})
+
+test('what the student sets straight in chat is saved on the topic and every later stage reads the plan through it', async () => {
+  const db = fakeDb()
+  const research = { subject: '인스타를 안 하는 이유', facts: ['x'], viewerQuestions: [], avoid: [], sources: [] }
+  db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'thumbnail', brief: '15년째 돈 버는 언니 입장에서 왜 인스타 안하는지', topic: { title: '언니가 인스타를 안 하는 이유', facts: [], category: '부업', research, categoryChecked: true },
+    thumbnail: { options: [{ text: '인스타는 안 해요' }], chosen: 0, plan: { terms: [{ word: '인스타 안하는', meaning: '인스타를 하지 않는다는 뜻' }], purpose: 'p' } }, job_status: 'idle', placeholders: [] })
+  const seen = []
+  const makeProviders = () => ({ json: async (op, _i, input) => { seen.push({ op, input })
+    return { reading: { request: '컨셉을 바로잡아 달라', corrected: true, said: '인스타로 돈 버는 언니가 시청자에게 왜 인스타를 안 하냐고 묻는 영상', title: '인스타로 돈 버는 언니가 묻는다, 왜 안 해요' },
+      proposal: { has: true, text: '인스타 왜 안 해요', onScreen: '', lines: [], hashtags: [], requests: [], summary: 's' }, reply: 'r', chips: [] } } })
+  const reply = await chat({ db, makeProviders }, db.tables.studio_sessions.get('s1'), [], '언니가 안 하는 게 아니라, 사람들에게 왜 안 하냐고 묻는 컨셉이야')
+  assert.equal(reply.meta.proposal.text, '인스타 왜 안 해요')
+  assert.ok(seen[0].input.briefReading, 'until the student says otherwise, the cover-stage reading is followed')
+  const topic = db.tables.studio_sessions.get('s1').topic
+  assert.equal(topic.title, '인스타로 돈 버는 언니가 묻는다, 왜 안 해요', 'the topic itself is rewritten in the corrected meaning')
+  assert.deepEqual(topic.corrections, ['인스타로 돈 버는 언니가 시청자에게 왜 인스타를 안 하냐고 묻는 영상'])
+  assert.equal(topic.research, undefined, 'research done for the misread topic is dropped, so the next stage looks the right thing up')
+  // The next message (and every stage) gets the correction, and no longer the reading that was wrong.
+  const next = []
+  await chat({ db, makeProviders: () => ({ json: async (_op, _i, input) => { next.push(input); return { reading: { request: '', corrected: false, said: '', title: '' }, proposal: { has: false, text: '', onScreen: '', lines: [], hashtags: [], requests: [], summary: '' }, reply: 'r', chips: [] } } }) }, db.tables.studio_sessions.get('s1'), [], '더 짧게')
+  assert.deepEqual(next[0].corrections.items, topic.corrections)
+  assert.equal(next[0].briefReading, null)
+  assert.equal(db.tables.studio_sessions.get('s1').topic.corrections.length, 1, 'a request about wording is not a correction')
+})
+
+test('a typed answer that says the question itself is wrong ends the questions, and the stage is written again under the corrected meaning', async () => {
+  const db = fakeDb()
+  db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'script', brief: 'b', topic: { title: '언니가 인스타를 안 하는 이유', facts: [], askedStages: ['script'], research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, job_status: 'idle', placeholders: [],
+    ask: { stage: 'script', index: 0, questions: [{ key: 'reason', question: '인스타를 안 하는 진짜 이유가 뭐예요?', chips: ['시간이 없어서', '알아서 해주세요'] }, { key: 'channel', question: '지금은 어디서 버세요?', chips: [] }] } })
+  const ops = [], jobs = []
+  const deps = { db, schedule: (_k, task) => { const p = task(); jobs.push(p); return p }, makeProviders: () => ({ json: async (op, instructions, input) => { ops.push({ op, instructions, input })
+    if (op === 'studio-answer-reading') return input.answer.includes('아니야') ? { corrected: true, said: '인스타로 돈 버는 언니가 왜 안 하냐고 묻는 영상', title: '이 좋은 인스타, 왜 안 해요' } : { corrected: false, said: '', title: '' }
+    if (op === 'studio-script-content') return { weak: [] }
+    return { questions: [], options: [{ label: 'a', why: 'w', lines: [{ part: 'hook', spoken: '하나', onScreen: '', seconds: 3 }, { part: 'body', spoken: '둘', onScreen: '', seconds: 3 }] }], placeholders: [] } } }) }
+  const reply = await answerAsk(deps, db.tables.studio_sessions.get('s1'), '인스타를 안 하는 게 아니야. 나는 하고 있어.'); await Promise.all(jobs)
+  assert.equal(reply.resumed, true); assert.match(reply.reply.content, /잘못 이해/)
+  const done = db.tables.studio_sessions.get('s1')
+  assert.equal(done.ask, null, 'the second question, written under the misreading, is not asked')
+  assert.equal(done.topic.title, '이 좋은 인스타, 왜 안 해요'); assert.equal(done.topic.corrections.length, 1)
+  assert.deepEqual(done.topic.facts, [], 'a correction is not filed as the answer to the question')
+  const write = ops.find(o => o.op === 'studio-script')
+  assert.ok(!write.instructions.includes('이번에는 질문하지 않습니다'), '훅ai may ask once more, now under the right reading')
+  assert.deepEqual(write.input.corrections.items, done.topic.corrections)
+  assert.equal(done.script.options[0].lines[0].spoken, '하나')
+  // A suggested answer pressed as is, and "알아서", are answers: nothing is read for a correction.
+  db.tables.studio_sessions.set('s2', { ...db.tables.studio_sessions.get('s1'), id: 's2', script: undefined, topic: { title: 't', facts: [], askedStages: ['script'] }, ask: { stage: 'script', index: 0, questions: [{ key: 'reason', question: 'q', chips: ['시간이 없어서', '알아서 해주세요'] }, { key: 'k2', question: 'q2', chips: [] }] } })
+  ops.length = 0
+  const chip = await answerAsk(deps, db.tables.studio_sessions.get('s2'), '시간이 없어서')
+  assert.equal(chip.resumed, false); assert.equal(ops.length, 0)
+  assert.deepEqual(db.tables.studio_sessions.get('s2').topic.facts, ['reason: 시간이 없어서'])
+})
+
+test('a script line that tells the viewer nothing new is named by an independent read and the script is written again', async () => {
+  const db = fakeDb()
+  const calls = []
+  const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
+  const draft = body => ({ questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label: 'a', why: 'w', lines: [line('hook', '첫 줄'), line('body', body), line('cta', '끝')] }], placeholders: [] })
+  const deps = { db, makeProviders: () => ({ json: async (op, instructions, input) => { calls.push({ op, instructions, input })
+    if (op === 'studio-script-content') return { weak: input.scripts[0].includes('규칙을 지킵니다') ? [{ line: '규칙을 지킵니다', why: '약속의 답이 아닌 주변 정보' }] : [] }
+    return calls.filter(c => c.op === 'studio-script').length === 1 ? draft('규칙을 지킵니다') : draft('반응 좋았던 영상은 첫 3초만 따로 다시 봅니다') } }) }
+  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
+    thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: '부업을 시작한 사람', promise: '꾸준히 버는 사람들이 실제로 하는 일' } }, placeholders: [] }
+  const { value } = await generateStage(deps, session, 'script')
+  assert.deepEqual(calls.map(c => c.op), ['studio-script', 'studio-script-content', 'studio-script'])
+  assert.equal(calls[1].input.promise, '꾸준히 버는 사람들이 실제로 하는 일', 'the read judges the lines against what the reel promised its viewer')
+  assert.match(calls[2].instructions, /알맹이가 약한 줄 "규칙을 지킵니다"/)
+  assert.equal(value.options[0].lines[1].spoken, '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다')
 })

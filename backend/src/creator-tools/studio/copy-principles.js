@@ -35,8 +35,12 @@ export const coverHint = name => COVER_PRINCIPLES.find(p => p.name === name)?.hi
 
 // Script principles for the first-line and script stages, from the same sources (『꽂히는 글쓰기』, the client's 인캠 7회차
 // course, the client's reels-script / reels-hook-generator skills). Working principles only: no sample sentences.
+// What a script is worth is what it says, not only how it flows (client feedback, 2026-12-08: the reference's structure
+// was kept well, the content filling it was thin). Used by every script version, the reference one included.
+export const CONTENT_PRINCIPLE = '대본의 알맹이(약속의 답이 되는 특징·이유·방법·사례 하나하나)는 이 영상의 시청자가 "몰랐네" 또는 "딱 내 얘기네" 하고 반응할 내용이어야 합니다. 시청자가 이미 아는 당연한 말, 구체적인 행동 없이 태도·원칙만 말하는 것, 약속의 답이 아닌 주변 정보는 알맹이가 아닙니다. 알맹이마다 눈에 보이는 행동·장면·숫자로 쓰고, 대부분의 사람이 하는 것과 무엇이 다른지, 그래서 무엇이 달라지는지가 드러나게 합니다. 알맹이는 수강생이 준 경험·사실에서 먼저 찾고, 그다음 fieldKnowledge(이 분야 시청자가 원하고 걱정하는 것)와 research에서 약속에 답이 되는 것만 고릅니다. 이 분야에서 널리 통하는 방법·관찰은 화자의 경험이나 수치인 것처럼 꾸미지 않는 한 알맹이로 쓸 수 있습니다.'
 export const SCRIPT_PRINCIPLES = [
   { name: '한 영상, 한 약속', how: '썸네일과 첫 문장이 내건 약속 하나를 끝까지 따라갑니다. 다른 장점·정보는 그 약속을 받칠 때만 넣고, 따로 노는 내용은 뺍니다.' },
+  { name: '알맹이의 값', how: CONTENT_PRINCIPLE },
   { name: '진짜 궁금한 것을 미루기', how: '시청자가 알고 싶은 것은 결과·이유·방법·반전입니다. 이름·정체 같은 꼬리표를 숨기는 것은 궁금증이 아닙니다. 첫 3초에 그 궁금증을 열고, 중간에 한 번 더 걸고, 끝에서 반드시 풀어 줍니다(풀지 않으면 낚시입니다).' },
   { name: '다음 문장으로 넘기기', how: '모든 문장은 다음 문장을 듣고 싶게 만들어야 합니다. 내용 없이 예고만 하는 말, 인사·자기소개, 앞에서 한 말의 반복, 누구나 아는 말은 지웁니다.' },
   { name: '장면과 감각', how: '좋다·신경 쓰인다 같은 평가 대신, 시청자가 겪어 본 구체적인 순간·감각·행동으로 씁니다. 형용사로 설명하지 않고 그렇게 보이는 행동 하나를 보여 줍니다.' },

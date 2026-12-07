@@ -1,21 +1,22 @@
 // Waiting lines and quizzes, the ones 지영 set for 훅ai: witty lines that come in over time and a quiz in the middle,
-// dressed with emoji (her wording unchanged) so the wait is fun to look at.
+// dressed with emoji (her wording unchanged) so the wait is fun to look at. No line says the wait is long
+// (client feedback, 2026-12-08: a line about slowness makes a wait that felt fine feel slow).
 // Each line is [seconds after which it shows, text]. They come in quickly, and once all have shown they keep cycling,
 // so a long wait never looks frozen.
 export const WAIT_LINES = [
-  [3, '⏳ 생각보다 오래 걸리죠? 훅ai가 지금 열심히 일하는 중이에요. 💪'],
+  [3, '✍️ 훅ai가 지금 열심히 일하는 중이에요. 💪'],
   [8, '🍞 따끈따끈한 결과가 구워지는 중. 기지개 한 번 켜볼까요? 🙆'],
   [15, '⏱️ 보통 1~2분 걸려요. 간식 챙겨 오셔도 돼요. 🍫🍬🍪'],
   [25, '👀 설마… 지금 끌까 말까 고민 중이세요? 진짜요…? ㅠㅠ 🥺'],
   [35, '🏃 조금만 더요. 끝나면 바로 보여드릴게요. ✨'],
-  [50, '🐢 오래 걸리네요. 이 화면을 떠나도 계속 만들어지니 걱정 마세요. 🙌'],
+  [50, '🙌 이 화면을 떠나도 계속 만들어지니 걱정 마세요.'],
 ]
 // While a reel analysis runs (the toast).
 export const ANALYSIS_TIPS = [
   [3, '👀 기다리는 동안 다른 릴스도 둘러보세요. 끝나면 여기서 알려드릴게요. 🔔'],
   [12, '🎧 영상의 말과 자막을 읽는 중이에요. 조금만 더요. ✍️'],
   [25, '🧩 첫 문장·전개·촬영·캡션을 정리하는 중. 거의 다 됐어요. 🏁'],
-  [45, '🐢 오래 걸리네요. 이 화면을 떠나도 계속 분석되고, 끝나면 알려드려요. 🔔'],
+  [45, '🔔 이 화면을 떠나도 계속 분석되고, 끝나면 알려드려요.'],
 ]
 export const QUIZ_AFTER = 12
 export const QUIZZES = [
