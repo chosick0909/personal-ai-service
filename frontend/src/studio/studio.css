@@ -818,6 +818,31 @@
 .st-ve-summary span { font-size:13.5px; color:var(--st-muted); font-weight:700; } .st-ve-summary strong { font-size:17px; }
 @media (max-width: 960px) { .st-ve-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; grid-template-areas:"player" "tl" "panel"; } .st-ve-player { justify-items:center; } .st-ve-stage { height:min(62vh, 560px); } .st-ve-panel { overflow:visible; padding:0; } .st-tl-tools { order:3; flex:1 1 100%; flex-wrap:nowrap; overflow-x:auto; padding-bottom:2px; } .st-tl-tools .st-btn { flex:none; padding:0 12px; } .st-tl-zoom { margin-left:auto; } .st-ve-stage { height:min(56vh, 520px); } .st-tl-help { display:none; } .st-ve-steps button { font-size:13.5px; flex-direction:column; gap:2px; } .st-ve-summary, .st-ve-styles { grid-template-columns:1fr; } }
 
+/* 통째로 맡기기: 들어가는 단추, 훅ai와 나누는 말, 훅ai가 편집하는 동안 잠기는 곳 */
+.st-ve-hand { display:flex; align-items:center; gap:12px; width:100%; padding:14px 16px; border:2px solid var(--st-accent-soft-2); border-radius:16px; background:var(--st-accent-soft); color:var(--st-accent-text); text-align:left; cursor:pointer; }
+.st-ve-hand span { display:grid; gap:2px; }
+.st-ve-hand b { font-size:17px; color:var(--st-text); }
+.st-ve-hand small { font-size:14px; line-height:1.5; color:var(--st-muted); }
+.st-ve-hand[aria-pressed=true] { border-color:var(--st-accent); box-shadow:0 0 0 2px var(--st-accent-soft-2); }
+.st-ve.is-locked .st-tl, .st-ve.is-locked .st-ve-steps, .st-ve.is-locked .st-ve-head .st-icon-btn, .st-ve.is-locked .st-ve-inspect { pointer-events:none; opacity:.45; }
+.st-ea { display:grid; gap:12px; }
+.st-ea-wish { display:grid; gap:6px; font-size:15px; font-weight:700; color:var(--st-text); }
+.st-ea-wish textarea, .st-ea-form textarea { width:100%; padding:12px 14px; border:1.5px solid var(--st-line); border-radius:12px; background:var(--st-panel); color:var(--st-text); font:inherit; font-size:16px; font-weight:500; line-height:1.5; resize:vertical; }
+.st-ve-note .st-btn-lg { justify-self:stretch; }
+.st-ea-talk { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.st-ea-talk li { display:grid; gap:4px; max-width:92%; }
+.st-ea-talk li b { font-size:13.5px; color:var(--st-accent-text); }
+.st-ea-talk li p { margin:0; padding:12px 14px; border-radius:16px; font-size:16px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+.st-ea-talk .is-ai p { background:var(--st-panel); border:1px solid var(--st-line); color:var(--st-text); border-top-left-radius:4px; }
+.st-ea-talk .is-me { justify-self:end; }
+.st-ea-talk .is-me p { background:var(--st-accent); color:#fff; border-top-right-radius:4px; }
+.st-ea-talk .is-working p { background:var(--st-accent-soft); border-color:var(--st-accent-soft-2); font-weight:700; }
+.st-ea-talk .is-working small { display:block; margin-top:4px; font-size:13.5px; font-weight:500; color:var(--st-muted); }
+.st-ea-talk .is-failed p { background:var(--st-danger-soft); border-color:var(--st-danger-soft); }
+.st-ea-after { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.st-ea-asks { display:flex; gap:6px; flex-wrap:wrap; }
+.st-ea-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
+
 /* 채팅에서 적용한 안: 맨 위에 크게, 처음 3안은 접기 */
 .st-applied { display:grid; gap:10px; border:2px solid var(--st-accent); background:var(--st-accent-soft); }
 .st-applied-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }

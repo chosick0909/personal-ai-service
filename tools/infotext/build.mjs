@@ -96,4 +96,17 @@ const plan = read(join(kit16, 'studio', 'PLAN.md'))
 const from = plan.indexOf('## 계획 파일 형식'), to = plan.indexOf('## 페이지에서')
 if (from < 0 || to < from) throw new Error('PLAN.md changed shape')
 writeFileSync(join(rulesDir, '_format.md'), plan.slice(from, to).trim() + '\n')
+
+// The skills whole, for 훅ai when it edits a video by itself (studio/edit-agent.js): there it works the way the kit's
+// author meant Claude to, so it reads each skill as written and the kit's own plan document, not the excerpts above.
+const skillsDir = join(root, 'backend', 'src', 'creator-tools', 'studio', 'edit-skills')
+rmSync(skillsDir, { recursive: true, force: true })
+mkdirSync(skillsDir, { recursive: true })
+for (const [kit, name] of [[kit16, 'base'], [kit92, 'gen']]) {
+  writeFileSync(join(skillsDir, `_plan-${name}.md`), read(join(kit, 'studio', 'PLAN.md')).trim() + '\n')
+  for (const dir of readdirSync(join(kit, 'skills')).sort()) {
+    const text = read(join(kit, 'skills', dir, 'SKILL.md')).replace(/^---\n[\s\S]*?\n---\n/, '').trim()
+    writeFileSync(join(skillsDir, `${dir.replace(/^infotext-/, '')}.md`), text + '\n')
+  }
+}
 console.log(`styles: 6 + ${extras.length} + gen · rules: ${count}`)

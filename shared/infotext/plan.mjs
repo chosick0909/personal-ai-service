@@ -4,11 +4,17 @@
 import { Core } from './core.mjs'
 import { captionWords, wordBoundaries } from '../subtitle-layout.mjs'
 
-// Marks in a subtitle: [ ] { } < > emphasis and | line break; ' // ' starts a small note under the line.
-const NOTE = ' // '
-export const plainText = text => Core.plain(String(text ?? '').split(NOTE)[0]).replace(/\s+/g, ' ').trim()
-export const splitNote = text => { const [t, ...rest] = String(text ?? '').split(NOTE); const note = rest.join(NOTE).trim(); return note ? { t: t.trim(), note } : { t: t.trim() } }
-export const withNote = (t, note) => note ? `${t}${NOTE}${note}` : t
+// Marks in a subtitle: [ ] { } < > emphasis and | line break; ' // ' starts a small note under the line; ' ++ '
+// starts the tail, the words said right after a big emphasised word, which a frame that has one draws small beside it.
+const NOTE = ' // ', TAIL = ' ++ '
+// The words said: the tail is speech too, the note is not.
+export const plainText = text => Core.plain(String(text ?? '').split(NOTE)[0].split(TAIL).join(' ')).replace(/\s+/g, ' ').trim()
+export const splitNote = text => {
+  const [body, ...rest] = String(text ?? '').split(NOTE), note = rest.join(NOTE).trim()
+  const [t, ...after] = body.split(TAIL), tail = after.join(' ').trim()
+  return { t: t.trim(), ...(tail ? { tail } : {}), ...(note ? { note } : {}) }
+}
+export const withNote = (t, note, tail = '') => `${t}${tail ? `${TAIL}${tail}` : ''}${note ? `${NOTE}${note}` : ''}`
 const same = (a, b) => plainText(a).replace(/\s/g, '') === plainText(b).replace(/\s/g, '')
 const round = v => Math.round(v * 100) / 100
 

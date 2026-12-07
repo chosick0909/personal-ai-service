@@ -16,6 +16,7 @@ import { studio } from '../api'
 // 편집 틀 (its drawing code is large, so it loads only for a student who has the feature and opens it).
 const FramePanel = lazy(() => import('./EditFrames'))
 const FrameCanvas = lazy(() => import('./EditFrames').then(m => ({ default: m.FrameCanvas })))
+const AssistantPanel = lazy(() => import('./EditAssistant'))
 const AREA = { hook: '첫 3초', flow: '흐름', subtitles: '자막 읽기', information: '정보 전달', cta: '마무리' }
 const STEPS = [['feedback', '훅ai 피드백', Sparkles], ['cut', '문장 빼기', Scissors], ['subtitles', '자막', Captions], ['export', '영상 받기', Download]]
 const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8]
@@ -410,6 +411,21 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
       toast({ kind: 'ready', title: res.changed ? `자막 ${res.changed}곳을 대본에 맞게 고쳤어요` : '대본과 다른 자막이 없었어요', body: res.changed ? '마음에 안 들면 위의 되돌리기를 누르세요.' : '' })
     } catch (e) { toast({ kind: 'failed', title: '자막을 고치지 못했어요', body: e.message }) } finally { setFixing(false) }
   }
+  // ---- 통째로 맡기기: while 훅ai edits on the server the page's own editing waits, and its result comes in as one step ----
+  const [locked, setLocked] = useState(false)
+  const lock = useRef(false)
+  lock.current = locked
+  const takeAssistantEdit = useCallback(async () => {
+    clearTimeout(pending.current)
+    try {
+      const next = await studio.media(media.id)
+      setRevision(next.revision)
+      dispatch({ type: 'edit', project: initialDraft(next) })
+      setSel(null)
+      toast({ kind: 'ready', title: '훅ai가 편집을 마쳤어요', body: '영상에서 바로 확인해 보세요. 고칠 곳은 말로 알려 주세요.' })
+    } catch { toast({ kind: 'failed', title: '편집 결과를 불러오지 못했어요', body: '화면을 새로 고치면 훅ai가 편집한 내용이 보여요.' }) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media.id])
   const startRender = async () => {
     clearTimeout(pending.current)
     const rev = await saveNow(draft)
@@ -433,7 +449,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   keys.current = { toggle, splitHere, deleteSelected, undo: () => dispatch({ type: 'undo' }), redo: () => dispatch({ type: 'redo' }) }
   useEffect(() => {
     const onKey = e => {
-      if (typing(e.target)) return
+      if (typing(e.target) || lock.current) return
       const k = keys.current, mod = e.metaKey || e.ctrlKey
       if (e.code === 'Space') { e.preventDefault(); k.toggle() }
       else if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); k.splitHere() }
@@ -509,7 +525,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
   const grip = <button type="button" className={`st-ve-ygrip${dragY !== null ? ' is-drag' : ''}`} style={{ top: `${subY * 100}%` }} aria-label="자막 높이 옮기기. 위아래로 끌거나 화살표 키를 누르세요" title="위아래로 끌면 자막이 움직여요"
     onPointerDown={dragHeight} onKeyDown={e => { if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); nudgeY(-1) } else if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); nudgeY(1) } }}><span><ChevronsUpDown size={20} /></span></button>
 
-  return <div className="st-ve">
+  return <div className={`st-ve${locked ? ' is-locked' : ''}`}>
     <div className="st-ve-head">
       <button type="button" className="st-btn st-btn-sm" onClick={() => go('edit')}><ArrowLeft size={16} />영상 편집</button>
       <div><strong>{plan?.title || media.originalName}</strong><span className="st-muted st-small">원래 {timeLabel(draft.duration)} → 편집 후 {timeLabel(total)}</span></div>
@@ -546,7 +562,11 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
           </div>
           <p className="st-muted st-small">아래 타임라인에서 조각 양 끝의 손잡이를 끌어도 길이를 바꿀 수 있어요.</p>
         </article>}
+        {canFrames && <button type="button" className="st-ve-hand" aria-pressed={step === 'assistant'} onClick={() => setStep('assistant')}><Wand2 size={22} /><span><b>훅ai에게 통째로 맡기기</b><small>컷·편집 틀·제목·자막 강조·마무리까지 한 번에. 고칠 곳은 말로 알려 주세요.</small></span></button>}
         <div className="st-ve-steps" role="tablist">{STEPS.map(([id, label, icon], i) => { const Icon = icon; return <button type="button" role="tab" key={id} aria-selected={step === id} onClick={() => setStep(id)}><b>{i + 1}</b><Icon size={17} />{label}</button> })}</div>
+
+        {step === 'assistant' && canFrames && <Suspense fallback={<p className="st-muted">불러오는 중…</p>}><AssistantPanel media={media} toast={toast} onBusy={setLocked} onEdited={takeAssistantEdit} onExport={() => setStep('export')}
+          save={() => { clearTimeout(pending.current); return saveNow(draft) }} /></Suspense>}
 
         {step === 'feedback' && <div className="st-stack">
           {!feedback && <p className="st-muted">이 영상은 피드백 없이 편집용으로만 분석됐어요.</p>}

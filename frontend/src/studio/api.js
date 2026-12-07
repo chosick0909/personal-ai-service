@@ -57,6 +57,9 @@ export const studio = {
   fixSubtitles: (id, planId) => creatorRequest(`/creator-tools/studio/media/${id}/fix-subtitles`, { method: 'POST', body: { planId } }),
   // 편집 틀: 훅ai writes the frame's words for this video (one video a day); the frames themselves are free.
   frameQuota: id => creatorRequest(`/creator-tools/studio/media/${id}/frame-quota`),
+  // 통째로 맡기기: the talk with 훅ai about this video and how far its editing has got; asking starts it editing (a few minutes).
+  assistant: id => creatorRequest(`/creator-tools/studio/media/${id}/assistant`),
+  askAssistant: (id, revision, message) => creatorRequest(`/creator-tools/studio/media/${id}/assistant`, { method: 'POST', body: { revision, message } }),
 }
 
 export function compactCount(value) {
