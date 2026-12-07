@@ -104,7 +104,7 @@ export function openingOf(session) {
 // the plan through these: the topic title and the cover-stage reading were written before the correction.
 export const correctionsOf = session => (Array.isArray(session.topic?.corrections) ? session.topic.corrections : []).map(c => clean(c, 300)).filter(Boolean)
 export const correctionsContext = session => { const items = correctionsOf(session)
-  return items.length ? { corrections: { note: '수강생이 대화에서 훅ai가 잘못 이해한 것을 직접 바로잡은 말입니다. topic·research·앞 단계 결과보다 먼저입니다.', items } } : {} }
+  return items.length ? { corrections: { note: '수강생이 대화에서 훅ai가 잘못 이해한 것을 직접 바로잡은 말입니다. topic·research·앞 단계 결과보다 먼저입니다. brief의 나머지 구절은 빠뜨리지 않고 이 바로잡음에 맞게 다시 읽습니다.', items } } : {} }
 function sessionContext(session, resolved, extras = {}) {
   const chosen = (field, key = 'options') => { const f = session[field]; if (!f) return null; if (f.custom) return f.custom; return f[key]?.[f.chosen ?? 0] ?? null }
   return {
@@ -224,9 +224,10 @@ export async function chat(deps, session, messages, text) {
 
 // Field order is writing order: the revision is written first, then checked against the student's conditions,
 // and only then described, so the reply reports what the text actually does instead of what was intended.
-// A correction changes only what the student set straight: a title rewritten from the correction alone dropped the
-// rest of what the reel was to say ("…언니가 인스타그램을 하고 있는 이야기" lost the question the reel was about).
-const CORRECTED_TITLE = 'said에는 수강생이 말한 것까지만 적고 말하지 않은 것을 짐작해 덧붙이지 않습니다. title에는 주제 한 줄(60자 이내)을 적되, 수강생이 처음 쓴 글(brief)이 담으려던 내용은 그대로 두고 바로잡힌 부분만 고쳐 씁니다. 바로잡는 말이 답하지 않은 부분은 지우거나 짐작으로 채우지 않고 수강생이 쓴 표현 그대로 둡니다.'
+// A correction is read together with the brief: a title rewritten from the correction alone dropped the rest of what
+// the reel was to say ("…언니가 인스타그램을 하고 있는 이야기" lost the question the reel was about), and a correction kept
+// to its own words left the brief's other phrase ("왜 인스타그램 안하는지") unread, so the covers lost it too.
+const CORRECTED_TITLE = '바로잡은 말과 수강생이 처음 쓴 글(brief)을 나란히 놓고 brief를 처음부터 다시 읽습니다. 바로잡음 때문에 brief의 다른 구절이 달리 읽히게 되면(누가 하는 일인지, 누구에게 하는 말인지가 바뀜) 그 구절이 이제 무슨 뜻이 되는지도 said에 함께 적습니다. 다시 읽어도 한 가지로 정해지지 않는 구절은 뜻을 정하지 않고 수강생이 쓴 그대로 둡니다. title에는 그렇게 다시 읽은 주제 한 줄(60자 이내)을 적되, brief가 담으려던 내용을 하나도 빠뜨리지 않고 수강생의 표현을 살립니다.'
 const readingSchema = obj({ corrected: bool, said: str, title: str })
 const reviseSchema = obj({
   reading: obj({ request: str, corrected: bool, said: str, title: str }),
