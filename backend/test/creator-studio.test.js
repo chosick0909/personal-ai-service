@@ -684,6 +684,7 @@ test('a typed answer that says the question itself is wrong ends the questions, 
     return { questions: [], options: [{ label: 'a', why: 'w', lines: [{ part: 'hook', spoken: '하나', onScreen: '', seconds: 3 }, { part: 'body', spoken: '둘', onScreen: '', seconds: 3 }] }], placeholders: [] } } }) }
   const reply = await answerAsk(deps, db.tables.studio_sessions.get('s1'), '인스타를 안 하는 게 아니야. 나는 하고 있어.'); await Promise.all(jobs)
   assert.equal(reply.resumed, true); assert.match(reply.reply.content, /잘못 이해/)
+  assert.equal(reply.reply.content, '제가 잘못 이해했네요. "이 좋은 인스타, 왜 안 해요"(으)로 다시 잡았어요. 이 뜻으로 다시 만들게요.', 'the reader\'s working note (said) is not shown to the student')
   const done = db.tables.studio_sessions.get('s1')
   assert.equal(done.ask, null, 'the second question, written under the misreading, is not asked')
   assert.equal(done.topic.title, '이 좋은 인스타, 왜 안 해요'); assert.equal(done.topic.corrections.length, 1)
