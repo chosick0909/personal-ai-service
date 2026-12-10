@@ -34,7 +34,7 @@ function Shot({ mediaId, shot }) {
     studio.deskShotData(mediaId, shot.id).then(({ data }) => { const url = `data:image/jpeg;base64,${data}`; shotCache.set(shot.id, url); if (on) setSrc(url) }).catch(() => {})
     return () => { on = false }
   }, [mediaId, shot.id, src])
-  const label = shot.t === null || shot.t === undefined ? '붙인 이미지' : `${clock(shot.t)} 장면`
+  const label = shot.t === null || shot.t === undefined ? '첨부한 이미지' : `${clock(shot.t)} 장면`
   return <button type="button" className="st-ed-shot" aria-pressed={big} aria-label={`${label} ${big ? '작게 보기' : '크게 보기'}`} onClick={() => setBig(v => !v)}>{src ? <img src={src} alt={label} /> : <span className="st-ed-shot-blank" />}<small>{label}</small></button>
 }
 
@@ -199,14 +199,14 @@ export default function EditDesk({ media, title, onBack, toast }) {
       v.currentTime = t
       await new Promise((done, fail) => { v.onseeked = done; v.onerror = fail })
       addShot({ ...toJpeg(v, v.videoWidth, v.videoHeight), t: Math.round(t * 10) / 10 })
-    } catch { toast({ kind: 'failed', title: '이 장면을 붙이지 못했어요', body: '화면을 캡처해서 여기에 붙여 넣어 주세요.' }) } finally { setGrabbing(false) }
+    } catch { toast({ kind: 'failed', title: '이 장면을 첨부하지 못했어요', body: '화면을 캡처해서 여기에 붙여 넣어 주세요.' }) } finally { setGrabbing(false) }
   }
   const attach = async files => {
     let left = room
     for (const file of [...files].filter(f => f.type.startsWith('image/'))) {
-      if (left-- <= 0) { toast({ kind: 'failed', title: `이미지는 한 번에 ${SHOTS}장까지 붙일 수 있어요` }); break }
+      if (left-- <= 0) { toast({ kind: 'failed', title: `이미지는 한 번에 ${SHOTS}장까지 첨부할 수 있어요` }); break }
       try { const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); addShot({ ...toJpeg(bitmap, bitmap.width, bitmap.height), t: null }) }
-      catch { toast({ kind: 'failed', title: '이 파일은 이미지로 읽지 못했어요', body: 'JPG나 PNG로 붙여 주세요.' }) }
+      catch { toast({ kind: 'failed', title: '이 파일은 이미지로 읽지 못했어요', body: 'JPG나 PNG로 첨부해 주세요.' }) }
     }
   }
   const say = async () => {
@@ -323,7 +323,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
           {!active && !result && failed && <button type="button" className="st-btn st-btn-primary" disabled={sending} onClick={() => ask({ retry: true })}><Wand2 size={18} />다시 맡기기</button>}
           {!active && result && <div className="st-ed-say" onDragOver={e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault() }} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); void attach(e.dataTransfer.files) } }}>
             {shots.length > 0 && <div className="st-ed-shots">
-              {shots.map(shot => <span key={shot.key} className="st-ed-shot is-waiting"><img src={shot.src} alt="" /><small>{shot.t === null ? '붙인 이미지' : `${clock(shot.t)} 장면`}</small>
+              {shots.map(shot => <span key={shot.key} className="st-ed-shot is-waiting"><img src={shot.src} alt="" /><small>{shot.t === null ? '첨부한 이미지' : `${clock(shot.t)} 장면`}</small>
                 <button type="button" className="st-icon-btn" aria-label="이 이미지 빼기" onClick={() => setShots(list => list.filter(x => x.key !== shot.key))}><X size={14} /></button></span>)}
             </div>}
             <form className="st-ea-form" onSubmit={e => { e.preventDefault(); void say() }}>
@@ -333,10 +333,10 @@ export default function EditDesk({ media, title, onBack, toast }) {
               <button type="submit" className="st-btn st-btn-primary" disabled={sending || !text.trim() || dirty}>{sending ? <LoaderCircle size={18} className="st-spin" /> : <Send size={18} />}보내기</button>
             </form>
             <div className="st-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="st-btn st-btn-sm" disabled={room <= 0 || grabbing || sending} onClick={grab}>{grabbing ? <LoaderCircle size={15} className="st-spin" /> : <Camera size={15} />}지금 장면 붙이기</button>
-              <button type="button" className="st-btn st-btn-sm" disabled={room <= 0 || sending} onClick={() => filePick.current?.click()}><ImagePlus size={15} />이미지 붙이기</button>
+              <button type="button" className="st-btn st-btn-sm" disabled={room <= 0 || grabbing || sending} onClick={grab}>{grabbing ? <LoaderCircle size={15} className="st-spin" /> : <Camera size={15} />}지금 장면 첨부</button>
+              <button type="button" className="st-btn st-btn-sm" disabled={room <= 0 || sending} onClick={() => filePick.current?.click()}><ImagePlus size={15} />이미지 첨부</button>
               <input ref={filePick} type="file" accept="image/*" multiple hidden onChange={e => { void attach(e.target.files); e.target.value = '' }} />
-              <span className="st-muted st-small">영상을 고칠 장면에 멈추고 붙인 뒤 말해 주세요. 캡처한 이미지는 붙여넣기로도 들어가요.</span>
+              <span className="st-muted st-small">영상을 고칠 장면에 멈추고 첨부한 뒤 말해 주세요. 캡처한 이미지는 붙여넣기로도 들어가요.</span>
             </div>
           </div>}
           {!active && result && <p className="st-muted st-small">{dirty ? '직접 고친 내용이 있어요. 먼저 아래에서 다시 만들거나 되돌린 뒤에 말씀해 주세요.' : '글자·자막·뺄 문장은 위의 탭에서 직접 고치면 더 빨라요.'}</p>}

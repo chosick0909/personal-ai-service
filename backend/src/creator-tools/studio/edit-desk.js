@@ -146,7 +146,7 @@ export function registerEditDeskRoutes(router, deps) {
     const shots = []
     if (!first) for (const raw of (Array.isArray(req.body?.shots) ? req.body.shots : []).slice(0, SHOTS)) {
       const id = shotId(raw?.id), data = id ? await r.get(shotKey(media.id, id)) : null
-      if (!data) fail('DESK_SHOT', '붙인 이미지를 찾지 못했어요. 다시 붙여 주세요.', 422)
+      if (!data) fail('DESK_SHOT', '첨부한 이미지를 찾지 못했어요. 다시 첨부해 주세요.', 422)
       await r.set(shotKey(media.id, id), data, 'EX', KEEP)
       shots.push({ id, t: raw?.t === null || raw?.t === undefined ? null : round(num(raw.t, 0, 3600, 0)) })
     }
@@ -160,7 +160,7 @@ export function registerEditDeskRoutes(router, deps) {
   router.post('/creator-tools/studio/media/:id/desk/shots', asyncHandler(async (req, res) => {
     const { media, r } = await open(req), s = await load(r, media.id)
     if (!s.result) fail('DESK_NO_RESULT', '아직 편집된 영상이 없어요.', 409)
-    const data = jpegData(req.body?.data); if (!data) fail('INVALID_INPUT', '이 이미지는 붙일 수 없어요. 다른 이미지로 해 주세요.')
+    const data = jpegData(req.body?.data); if (!data) fail('INVALID_INPUT', '이 이미지는 첨부할 수 없어요. 다른 이미지로 해 주세요.')
     const id = randomBytes(8).toString('hex')
     await r.set(shotKey(media.id, id), data, 'EX', 3600)
     res.status(201).json({ id })
