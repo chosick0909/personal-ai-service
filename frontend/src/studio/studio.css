@@ -1159,3 +1159,13 @@ html.st-html body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .st-ed-insta-foot .st-ed-insta-music { font-size:3.1cqw; font-weight:500; }
 .st-ed-insta-foot .st-ed-insta-music svg { width:3.4cqw; height:3.4cqw; }
 @media (max-width: 960px) { .st-ed-grid { grid-template-rows:auto; grid-template-areas:"player" "panel"; } }
+/* Pictures in the talk: a capture of the finished video, or the student's own. */
+.st-ed-say { display:grid; gap:8px; }
+.st-ed-shots { display:flex; flex-wrap:wrap; gap:8px; }
+.st-ea-talk .is-me .st-ed-shots { justify-content:flex-end; }
+.st-ed-shot { position:relative; display:grid; gap:4px; padding:0; border:0; background:none; color:var(--st-muted); font:inherit; text-align:left; cursor:pointer; }
+.st-ed-shot.is-waiting { cursor:default; }
+.st-ed-shot img, .st-ed-shot-blank { display:block; height:132px; width:auto; min-width:74px; max-width:240px; object-fit:cover; border-radius:12px; border:1px solid var(--st-line); background:var(--st-panel); }
+.st-ed-shot[aria-pressed="true"] img { height:auto; width:100%; max-width:min(100%, 420px); max-height:70vh; object-fit:contain; }
+.st-ed-shot small { font-size:13px; font-weight:600; }
+.st-ed-shot .st-icon-btn { position:absolute; top:4px; right:4px; width:26px; height:26px; background:var(--st-panel); border:1px solid var(--st-line); border-radius:999px; }

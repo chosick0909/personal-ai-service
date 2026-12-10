@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mergeEdit, cleanSpans, givenSubtitles, hexColor } from '../src/creator-tools/studio/edit-desk.js'
+import { mergeEdit, cleanSpans, givenSubtitles, hexColor, jpegData } from '../src/creator-tools/studio/edit-desk.js'
 import { macEditEnabled } from '../src/creator-tools/studio/access.js'
 import { fakeDb, fakeRedis, deskApp } from './fixtures/desk-fakes.mjs'
 
@@ -101,9 +101,22 @@ test('a video goes to a Mac, comes back edited, is changed by hand and by words,
 
   // in words: goes to any free Mac as a revision, with every wish so far
   assert.equal((await call(desk, { method: 'POST', body: { message: '' } })).status, 400)
-  assert.equal((await call(desk, { method: 'POST', body: { message: '제목을 더 크게' } })).body.run.kind, 'revise')
+  // ... with pictures: a capture of the finished video (its second kept) and one of the student's own
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 7)]).toString('base64')
+  assert.equal(jpegData(jpeg), jpeg); assert.equal(jpegData(Buffer.alloc(400, 7).toString('base64')), null, 'only a JPEG'); assert.equal(jpegData('<svg onload=x>'), null)
+  assert.equal((await call(`${desk}/shots`, { method: 'POST', body: { data: Buffer.from('GIF89a' + 'x'.repeat(400)).toString('base64') } })).status, 400)
+  assert.equal((await call(`${desk}/shots`, { method: 'POST', user: 'someone-else', body: { data: jpeg } })).status, 404)
+  const shotA = (await call(`${desk}/shots`, { method: 'POST', body: { data: jpeg } })).body.id, shotB = (await call(`${desk}/shots`, { method: 'POST', body: { data: jpeg } })).body.id
+  assert.match(shotA, /^[0-9a-f]{16}$/)
+  assert.equal((await call(desk, { method: 'POST', body: { message: '여기', shots: [{ id: 'f'.repeat(16), t: 1 }] } })).status, 422, 'a picture that was never put up')
+  assert.equal((await call(desk, { method: 'POST', body: { message: '제목을 더 크게', shots: [{ id: shotA, t: 12.34 }, { id: shotB }] } })).body.run.kind, 'revise')
   const revise = (await call('/desk/claim', { method: 'POST', token, body: { free: 1 } })).body.job
-  assert.deepEqual(revise.feedback, ['제목을 더 크게']); assert.equal(revise.request, '깔끔하게, 제목은 짧게')
+  assert.deepEqual(revise.feedback, [{ text: '제목을 더 크게', shots: [{ id: shotA, t: 12.34 }, { id: shotB, t: null }], n: 2 }]); assert.equal(revise.request, '깔끔하게, 제목은 짧게')
+  assert.deepEqual((await call(desk)).body.messages.at(-1).shots, [{ id: shotA, t: 12.34 }, { id: shotB, t: null }])
+  assert.equal((await call(`${desk}/shots/${shotA}`)).body.data, jpeg)
+  assert.equal((await call(`${desk}/shots/${shotA}`, { user: 'someone-else' })).status, 404)
+  assert.equal((await call(`/desk/jobs/${MEDIA}/shot`, { method: 'POST', token, body: { runId: revise.runId, shot: shotA } })).body.data, jpeg)
+  assert.equal((await call(`/desk/jobs/${MEDIA}/shot`, { method: 'POST', token, body: { runId: 'no', shot: shotA } })).status, 409)
   assert.equal((await call(desk)).body.messages.at(-1).text, '제목을 더 크게')
   await call(`/desk/jobs/${MEDIA}/fail`, { method: 'POST', token, body: { runId: revise.runId, error: 'claude exit 1' } })
   state = (await call(desk)).body

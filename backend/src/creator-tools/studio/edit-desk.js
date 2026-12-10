@@ -20,6 +20,17 @@ const DAY = 86400, KEEP = 14 * DAY, STALE_MS = 15 * 60000
 const key = id => `hookai:desk:${id}`, LINE = 'hookai:desk:line', lineOf = name => `hookai:desk:line:${name}`
 const WORKERS = 'hookai:desk:workers', seenKey = name => `hookai:desk:seen:${name}`, sceneKey = id => `hookai:desk:scene:${id}`
 const HEAVY = new Set(['make', 'revise'])
+// Pictures sent with a change asked in words: a capture of the finished video at a moment, or a picture of the student's own.
+// The page shrinks each to a JPEG; it waits here an hour for its message, then lives as long as the talk.
+const shotKey = (id, shot) => `hookai:desk:shot:${id}:${shot}`, SHOT_BYTES = 500000, SHOTS = 4
+const shotId = v => /^[0-9a-f]{16}$/.test(String(v || '')) ? String(v) : null
+export function jpegData(raw) {
+  if (typeof raw !== 'string' || raw.length > SHOT_BYTES * 1.4 || !/^[A-Za-z0-9+/]+=*$/.test(raw)) return null
+  const bytes = Buffer.from(raw, 'base64')
+  return bytes.length >= 200 && bytes.length <= SHOT_BYTES && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? bytes.toString('base64') : null
+}
+// What was asked after a result, oldest first.  An entry was once only its words.
+const asked = f => typeof f === 'string' ? { text: f, shots: [], n: null } : { text: f?.text || '', shots: Array.isArray(f?.shots) ? f.shots : [], n: f?.n || null }
 let redis
 const sharedDatabase = database
 const sharedRedis = () => { if (!redis) { redis = new Redis({ ...redisConnection(), maxRetriesPerRequest: 1 }); redis.on('error', () => {}) } return redis }
@@ -73,7 +84,7 @@ async function publicState(db, r, s, mediaId, now = Date.now()) {
   let ahead = 0
   if (run?.status === 'queued') { const line = await r.lrange(run.worker && !HEAVY.has(run.kind) ? lineOf(run.worker) : LINE, 0, -1).catch(() => []); const at = line.lastIndexOf(mediaId); ahead = at < 0 ? 0 : line.length - 1 - at }
   const res = s.result, sign = (p, download) => p ? query(db.storage.from(OUTPUT_BUCKET).createSignedUrl(p, 6 * 3600, download ? { download } : undefined)).then(v => v.signedUrl).catch(() => null) : null
-  return { messages: s.messages.map(({ role, text: t, at }) => ({ role, text: t, at })),
+  return { messages: s.messages.map(({ role, text: t, at, shots }) => ({ role, text: t, at, ...(shots?.length ? { shots } : {}) })),
     run: run ? { id: run.id, kind: run.kind, status: run.status, step: run.step || '', error: run.error || '', ahead } : null,
     ask: s.ask ? { color: s.ask.color || null, refs: (s.ask.refs || []).map(({ id, title }) => ({ id, title })), subtitles: Boolean(s.ask.subtitles) } : null,
     result: res ? { n: res.n, videoUrl: await sign(res.videoPath), downloadUrl: await sign(res.videoPath, 'edited.mp4'), seconds: res.seconds, edit: res.edit, spans: res.spans, clips: res.clips || [], lines: res.lines || [], caption: res.caption || '',
@@ -131,10 +142,33 @@ export function registerEditDeskRoutes(router, deps) {
       }
       s.ask = { request: words, color: hexColor(req.body?.color), refs, subtitles }; s.feedback = []
     }
-    if (!first) s.feedback = [...(s.feedback || []), words].slice(-30)
-    if (!retry) s.messages.push({ role: 'user', text: words || '이 영상을 통째로 맡길게요.', at: Date.now() })
+    // Pictures sent along (already put up one by one): only those of this video that are still waiting are taken.
+    const shots = []
+    if (!first) for (const raw of (Array.isArray(req.body?.shots) ? req.body.shots : []).slice(0, SHOTS)) {
+      const id = shotId(raw?.id), data = id ? await r.get(shotKey(media.id, id)) : null
+      if (!data) fail('DESK_SHOT', '붙인 이미지를 찾지 못했어요. 다시 붙여 주세요.', 422)
+      await r.set(shotKey(media.id, id), data, 'EX', KEEP)
+      shots.push({ id, t: raw?.t === null || raw?.t === undefined ? null : round(num(raw.t, 0, 3600, 0)) })
+    }
+    if (!first) s.feedback = [...(s.feedback || []), { text: words, shots, n: s.result.n }].slice(-30)
+    if (!retry) s.messages.push({ role: 'user', text: words || '이 영상을 통째로 맡길게요.', at: Date.now(), ...(shots.length ? { shots } : {}) })
     await enqueue(r, media.id, s, { kind: first ? 'make' : 'revise', userId: req.auth.userId })
     res.status(202).json(await publicState(db, r, s, media.id))
+  }))
+
+  // A picture to send with the next message: a capture of the finished video, or the student's own.  { data: JPEG in base64 }
+  router.post('/creator-tools/studio/media/:id/desk/shots', asyncHandler(async (req, res) => {
+    const { media, r } = await open(req), s = await load(r, media.id)
+    if (!s.result) fail('DESK_NO_RESULT', '아직 편집된 영상이 없어요.', 409)
+    const data = jpegData(req.body?.data); if (!data) fail('INVALID_INPUT', '이 이미지는 붙일 수 없어요. 다른 이미지로 해 주세요.')
+    const id = randomBytes(8).toString('hex')
+    await r.set(shotKey(media.id, id), data, 'EX', 3600)
+    res.status(201).json({ id })
+  }))
+  router.get('/creator-tools/studio/media/:id/desk/shots/:shot', asyncHandler(async (req, res) => {
+    const { media, r } = await open(req), id = shotId(req.params.shot), data = id ? await r.get(shotKey(media.id, id)) : null
+    if (!data) fail('NOT_FOUND', '이미지를 찾지 못했어요.', 404)
+    res.set('Cache-Control', 'private, max-age=3600').json({ data })
   }))
 
   // A change by hand: lines, words, graphics on/off, colour, subtitle size/height, cover, sentences in or out, caption.
@@ -221,13 +255,20 @@ export function createEditDeskWorkerRouter({ sleep = ms => new Promise(done => s
       s.run = { ...s.run, status: 'running', worker: req.worker, step: '영상을 받는 중', beat: Date.now() }; s.worker = req.worker
       await save(r, id, s)
       return res.json({ job: { id, runId: s.run.id, kind: s.run.kind, seconds: Number(media.duration_seconds) || null, sourceUrl: await signedDownload(db, media.original_path, BUCKET),
-        request: s.ask?.request || '', feedback: s.run.kind === 'revise' ? s.feedback || [] : [], color: s.ask?.color || null,
+        request: s.ask?.request || '', feedback: s.run.kind === 'revise' ? (s.feedback || []).map(asked) : [], color: s.ask?.color || null,
         references, subtitles: s.ask?.subtitles || null,
         // What the Mac needs to rebuild the working files if it no longer has them (another Mac made the edit, or they were cleared).
         state: s.result ? { n: s.result.n, edit: s.result.edit, spans: s.result.spans, cut: s.result.cut || {}, scene: await r.get(sceneKey(id)).catch(() => null) } : null,
         pending: s.pending || null } })
     }
     res.json({ job: null })
+  }))
+
+  // A picture that came with a change asked in words (the job names them; the Mac asks for the ones it does not have).
+  router.post('/jobs/:id/shot', asyncHandler(async (req, res) => {
+    const { r, id } = await mine(req), shot = shotId(req.body?.shot), data = shot ? await r.get(shotKey(id, shot)) : null
+    if (!data) fail('NOT_FOUND', '이미지를 찾지 못했습니다.', 404)
+    res.json({ data })
   }))
 
   router.post('/jobs/:id/step', asyncHandler(async (req, res) => {

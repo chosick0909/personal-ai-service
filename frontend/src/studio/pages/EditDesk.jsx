@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Wand2, LoaderCircle, Send, Download, X, Plus, Trash2, Scissors, Merge, Play, Pause, Copy, Image as ImageIcon, Smartphone, Heart, MessageCircle, MoreHorizontal, Music, Link2, Check, History, Monitor } from 'lucide-react'
+import { ArrowLeft, Wand2, LoaderCircle, Send, Download, X, Plus, Trash2, Scissors, Merge, Play, Pause, Copy, Image as ImageIcon, Smartphone, Heart, MessageCircle, MoreHorizontal, Music, Link2, Check, History, Monitor, Camera, ImagePlus } from 'lucide-react'
 import { studio } from '../api'
 import { round, hsvToHex, hexToHsv, wordsOf, flipWord, splitLine, without, withBack, keptShare } from '../lib/deskEdit'
 
@@ -12,6 +12,31 @@ const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const WHY = { edited: '훅ai 편집', 'by hand': '직접 고침' }
 const whyOf = why => WHY[why] || (/^back to (\d+)$/.test(why) ? `${why.slice(8)}번째 판으로 되돌림` : why)
+
+// A picture to send with a message: drawn small enough to send (long side 1,280px at most, then lighter until it fits).
+const SHOTS = 4, SHOT_CHARS = 620000
+function toJpeg(source, width, height) {
+  for (const [long, quality] of [[1280, 0.85], [1280, 0.7], [960, 0.7], [720, 0.6]]) {
+    const scale = Math.min(1, long / Math.max(width, height)), c = document.createElement('canvas')
+    c.width = Math.round(width * scale); c.height = Math.round(height * scale); c.getContext('2d').drawImage(source, 0, 0, c.width, c.height)
+    const src = c.toDataURL('image/jpeg', quality), data = src.slice(src.indexOf(',') + 1)
+    if (data.length <= SHOT_CHARS) return { src, data }
+  }
+  throw new Error('too big')
+}
+// A picture in the talk: read once (it needs the sign-in, so it cannot be a plain address) and kept while the page is open.
+const shotCache = new Map()
+function Shot({ mediaId, shot }) {
+  const [src, setSrc] = useState(shotCache.get(shot.id) || null), [big, setBig] = useState(false)
+  useEffect(() => {
+    if (src) return undefined
+    let on = true
+    studio.deskShotData(mediaId, shot.id).then(({ data }) => { const url = `data:image/jpeg;base64,${data}`; shotCache.set(shot.id, url); if (on) setSrc(url) }).catch(() => {})
+    return () => { on = false }
+  }, [mediaId, shot.id, src])
+  const label = shot.t === null || shot.t === undefined ? '붙인 이미지' : `${clock(shot.t)} 장면`
+  return <button type="button" className="st-ed-shot" aria-pressed={big} aria-label={`${label} ${big ? '작게 보기' : '크게 보기'}`} onClick={() => setBig(v => !v)}>{src ? <img src={src} alt={label} /> : <span className="st-ed-shot-blank" />}<small>{label}</small></button>
+}
 
 // A square for saturation and brightness, a strip for hue, and the code itself.
 function ColorPick({ value, onChange }) {
@@ -127,6 +152,9 @@ export default function EditDesk({ media, title, onBack, toast }) {
   const [playing, setPlaying] = useState(false)
   const [pos, setPos] = useState(0)
   const [splitting, setSplitting] = useState(null)
+  const [shots, setShots] = useState([])      // pictures waiting to go with the next message: { key, src, data, t }
+  const [grabbing, setGrabbing] = useState(false)
+  const filePick = useRef(null)
   const video = useRef(null), end = useRef(null)
   const active = desk?.run && ['queued', 'running'].includes(desk.run.status)
   const result = desk?.result || null
@@ -155,7 +183,40 @@ export default function EditDesk({ media, title, onBack, toast }) {
   const ask = async body => {
     if (sending || active) return
     setSending(true)
-    try { take(await studio.deskAsk(media.id, body)); setText(''); setTab('talk') } catch (e) { toast({ kind: 'failed', title: '훅ai에게 전하지 못했어요', body: e.message }) } finally { setSending(false) }
+    try { take(await studio.deskAsk(media.id, body)); setText(''); setShots([]); setTab('talk') } catch (e) { toast({ kind: 'failed', title: '훅ai에게 전하지 못했어요', body: e.message }) } finally { setSending(false) }
+  }
+  // Pictures for the next message.  The scene in the player right now (with its second), or pictures of the student's own
+  // (picked, dropped or pasted).  They are put up one by one when the message is sent.
+  const room = SHOTS - shots.length
+  const addShot = shot => setShots(list => list.length < SHOTS ? [...list, { key: `${Date.now()}-${Math.random()}`, ...shot }] : list)
+  const grab = async () => {
+    const live = video.current
+    if (!live || !shown || room <= 0 || grabbing) return
+    setGrabbing(true); live.pause()
+    try {
+      const t = live.currentTime, v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = shown.url
+      await new Promise((done, fail) => { v.onloadedmetadata = done; v.onerror = fail })
+      v.currentTime = t
+      await new Promise((done, fail) => { v.onseeked = done; v.onerror = fail })
+      addShot({ ...toJpeg(v, v.videoWidth, v.videoHeight), t: Math.round(t * 10) / 10 })
+    } catch { toast({ kind: 'failed', title: '이 장면을 붙이지 못했어요', body: '화면을 캡처해서 여기에 붙여 넣어 주세요.' }) } finally { setGrabbing(false) }
+  }
+  const attach = async files => {
+    let left = room
+    for (const file of [...files].filter(f => f.type.startsWith('image/'))) {
+      if (left-- <= 0) { toast({ kind: 'failed', title: `이미지는 한 번에 ${SHOTS}장까지 붙일 수 있어요` }); break }
+      try { const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }); addShot({ ...toJpeg(bitmap, bitmap.width, bitmap.height), t: null }) }
+      catch { toast({ kind: 'failed', title: '이 파일은 이미지로 읽지 못했어요', body: 'JPG나 PNG로 붙여 주세요.' }) }
+    }
+  }
+  const say = async () => {
+    const words = text.trim()
+    if (!words || sending || active) return
+    setSending(true)
+    let sent
+    try { sent = []; for (const shot of shots) sent.push({ id: (await studio.deskShot(media.id, shot.data)).id, t: shot.t }) }
+    catch (e) { toast({ kind: 'failed', title: '이미지를 보내지 못했어요', body: e.message }); return } finally { setSending(false) }
+    await ask({ message: words, shots: sent })
   }
   const dirty = Boolean(result && draft && draft.n === result.n && !same([draft.edit, draft.spans, draft.caption], [result.edit, result.spans, result.caption]))
   const change = patch => setDraft(d => ({ ...d, ...patch }))
@@ -253,18 +314,31 @@ export default function EditDesk({ media, title, onBack, toast }) {
 
         {started && tab === 'talk' && <div className="st-ea">
           <ol className="st-ea-talk" aria-live="polite">
-            {desk.messages.flatMap((m, i) => [<li key={i} className={m.role === 'user' ? 'is-me' : 'is-ai'}>{m.role !== 'user' && <b>훅ai</b>}<p>{m.text}</p></li>,
+            {desk.messages.flatMap((m, i) => [<li key={i} className={m.role === 'user' ? 'is-me' : 'is-ai'}>{m.role !== 'user' && <b>훅ai</b>}{m.shots?.length > 0 && <div className="st-ed-shots">{m.shots.map(shot => <Shot key={shot.id} mediaId={media.id} shot={shot} />)}</div>}<p>{m.text}</p></li>,
               i === 0 && desk.ask && (desk.ask.color || desk.ask.refs.length > 0 || desk.ask.subtitles) && <li key="asked" className="is-me st-ed-asked"><p>{[desk.ask.color && `메인 컬러 ${desk.ask.color}`, desk.ask.refs.length > 0 && `레퍼런스 ${desk.ask.refs.map(r => r.title).join(', ')}`, desk.ask.subtitles && '내가 쓴 자막'].filter(Boolean).join(' · ')}</p></li>])}
             {waiting}
             {failed && <li className="is-ai is-failed"><b>훅ai</b><p>{desk.run.error}</p></li>}
             <li ref={end} aria-hidden="true" />
           </ol>
           {!active && !result && failed && <button type="button" className="st-btn st-btn-primary" disabled={sending} onClick={() => ask({ retry: true })}><Wand2 size={18} />다시 맡기기</button>}
-          {!active && result && <form className="st-ea-form" onSubmit={e => { e.preventDefault(); if (text.trim()) void ask({ message: text.trim() }) }}>
-            <textarea rows={2} maxLength={1000} value={text} placeholder="디자인이나 움직임은 말로 알려 주세요. 예: 제목을 더 크게, 색을 더 밝게" aria-label="훅ai에게 할 말" onChange={e => setText(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (text.trim()) void ask({ message: text.trim() }) } }} />
-            <button type="submit" className="st-btn st-btn-primary" disabled={sending || !text.trim() || dirty}>{sending ? <LoaderCircle size={18} className="st-spin" /> : <Send size={18} />}보내기</button>
-          </form>}
+          {!active && result && <div className="st-ed-say" onDragOver={e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault() }} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); void attach(e.dataTransfer.files) } }}>
+            {shots.length > 0 && <div className="st-ed-shots">
+              {shots.map(shot => <span key={shot.key} className="st-ed-shot is-waiting"><img src={shot.src} alt="" /><small>{shot.t === null ? '붙인 이미지' : `${clock(shot.t)} 장면`}</small>
+                <button type="button" className="st-icon-btn" aria-label="이 이미지 빼기" onClick={() => setShots(list => list.filter(x => x.key !== shot.key))}><X size={14} /></button></span>)}
+            </div>}
+            <form className="st-ea-form" onSubmit={e => { e.preventDefault(); void say() }}>
+              <textarea rows={2} maxLength={1000} value={text} placeholder="디자인이나 움직임은 말로 알려 주세요. 예: 제목을 더 크게, 색을 더 밝게" aria-label="훅ai에게 할 말" onChange={e => setText(e.target.value)}
+                onPaste={e => { const files = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files) } }}
+                onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void say() } }} />
+              <button type="submit" className="st-btn st-btn-primary" disabled={sending || !text.trim() || dirty}>{sending ? <LoaderCircle size={18} className="st-spin" /> : <Send size={18} />}보내기</button>
+            </form>
+            <div className="st-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="st-btn st-btn-sm" disabled={room <= 0 || grabbing || sending} onClick={grab}>{grabbing ? <LoaderCircle size={15} className="st-spin" /> : <Camera size={15} />}지금 장면 붙이기</button>
+              <button type="button" className="st-btn st-btn-sm" disabled={room <= 0 || sending} onClick={() => filePick.current?.click()}><ImagePlus size={15} />이미지 붙이기</button>
+              <input ref={filePick} type="file" accept="image/*" multiple hidden onChange={e => { void attach(e.target.files); e.target.value = '' }} />
+              <span className="st-muted st-small">영상을 고칠 장면에 멈추고 붙인 뒤 말해 주세요. 캡처한 이미지는 붙여넣기로도 들어가요.</span>
+            </div>
+          </div>}
           {!active && result && <p className="st-muted st-small">{dirty ? '직접 고친 내용이 있어요. 먼저 아래에서 다시 만들거나 되돌린 뒤에 말씀해 주세요.' : '글자·자막·뺄 문장은 위의 탭에서 직접 고치면 더 빨라요.'}</p>}
         </div>}
 
