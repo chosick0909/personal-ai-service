@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+@font-face { font-family: G; src: url(/fonts/GmarketSansBold.otf); }
+@font-face { font-family: P; src: url(/fonts/PretendardVariable.ttf); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root { --tx: #1D1B19; --mut: #8D857B; --row: #F7F2EB; --track: #EAE3D9; --ac: #F0532B; --hl: #FFE14D; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: P, sans-serif; color: var(--tx); }
+#v, #cut, #wall { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; display: block; transform-origin: 0 0; }
+#shade { position: absolute; left: 0; top: 1000px; width: 1080px; height: 920px; background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.2) 50%, rgba(0,0,0,.42) 100%); }
+#bg { position: absolute; inset: 0; background: linear-gradient(180deg, #FBF7F1 0%, #F3EBE0 100%); overflow: hidden; }
+.blob { position: absolute; left: 0; top: 0; border-radius: 50%; filter: blur(90px); opacity: .75; }
+.b1 { width: 620px; height: 620px; background: #FFD9C2; } .b2 { width: 540px; height: 540px; background: #E7DDFB; } .b3 { width: 480px; height: 480px; background: #FFF0B8; }
+i { font-style: normal; }
+.g { font-family: G; } .ac { color: var(--ac); } .mut { color: var(--mut); }
+
+/* the card on top */
+#panel { position: absolute; left: 50px; top: 120px; width: 980px; height: 770px; background: #fff; border-radius: 48px; box-shadow: 0 34px 90px rgba(70, 45, 20, .2); border: 1px solid rgba(0,0,0,.05); }
+#ph { position: absolute; left: 30px; top: 34px; width: 920px; height: 110px; }
+#phn { position: absolute; left: 0; top: 4px; width: 92px; height: 92px; border-radius: 26px; background: var(--ac); color: #fff; font-family: G; font-size: 46px; line-height: 100px; text-align: center; }
+#phe { position: absolute; left: 118px; top: 2px; font-size: 26px; font-weight: 700; letter-spacing: 6px; color: var(--mut); white-space: nowrap; }
+#pht { position: absolute; left: 116px; top: 36px; font-family: G; font-size: 56px; white-space: nowrap; }
+#dots { position: absolute; right: 0; top: 10px; display: flex; gap: 10px; }
+#dots i { width: 14px; height: 14px; border-radius: 7px; background: rgba(29,27,25,.14); display: block; }
+#dots i.on { width: 40px; background: var(--ac); }
+.body { position: absolute; left: 20px; top: 166px; width: 940px; height: 570px; opacity: 0; }
+.slot { position: absolute; border-radius: 28px; border: 3px dashed rgba(29,27,25,.14); }
+.tile { position: absolute; background: var(--row); border: 3px solid transparent; border-radius: 30px; opacity: 0; }
+/* card 1: the ways */
+.w1 { width: 460px; height: 196px; padding: 28px 32px; }
+.w1 small { display: block; font-size: 26px; font-weight: 700; letter-spacing: 3px; color: var(--mut); }
+.w1 b { display: block; margin-top: 16px; font-size: 52px; font-weight: 800; letter-spacing: -1.5px; white-space: nowrap; }
+.w1 .ck { position: absolute; right: 26px; top: 24px; width: 58px; height: 58px; border-radius: 50%; background: var(--ac); }
+.w1 .ck::after { content: ''; position: absolute; left: 17px; top: 13px; width: 20px; height: 28px; border: solid #fff; border-width: 0 7px 7px 0; transform: rotate(40deg) scale(.82); }
+#p1ok { left: 0; top: 444px; width: 940px; height: 126px; display: flex; align-items: center; gap: 22px; padding: 0 34px; font-size: 46px; font-weight: 800; letter-spacing: -1px; border-color: var(--ac); background: #fff; }
+/* card 2: where to start, by situation */
+.r2 { left: 0; width: 940px; height: 176px; }
+.r2 small { position: absolute; left: 34px; top: 26px; font-size: 26px; font-weight: 700; letter-spacing: 3px; color: var(--mut); }
+.r2 b { position: absolute; left: 32px; top: 66px; font-size: 48px; font-weight: 800; letter-spacing: -1.5px; white-space: nowrap; }
+.r2 em { position: absolute; left: 34px; top: 126px; font-style: normal; font-size: 28px; font-weight: 700; color: var(--mut); white-space: nowrap; }
+.r2 .q { position: absolute; right: 28px; top: 38px; width: 330px; height: 100px; border-radius: 26px; border: 3px dashed rgba(29,27,25,.2); font-family: G; font-size: 54px; line-height: 104px; text-align: center; color: #C4B9AA; }
+.r2 .tag { position: absolute; right: 28px; top: 38px; width: 330px; height: 100px; border-radius: 26px; background: var(--ac); color: #fff; font-size: 40px; font-weight: 800; letter-spacing: -1px; line-height: 100px; text-align: center; white-space: nowrap; opacity: 0; box-shadow: 0 14px 30px rgba(240,83,43,.35); }
+.r2 .arw { position: absolute; right: 372px; top: 68px; }
+/* card 3: the order */
+.r3 { left: 0; width: 940px; }
+.r3 small { position: absolute; left: 150px; top: 34px; font-size: 28px; font-weight: 700; letter-spacing: 3px; }
+.r3 b { position: absolute; left: 148px; top: 76px; font-size: 58px; font-weight: 800; letter-spacing: -2px; white-space: nowrap; }
+.r3 .mk { position: absolute; left: 34px; top: 50px; width: 90px; height: 90px; border-radius: 50%; font-family: G; font-size: 56px; line-height: 100px; text-align: center; color: #fff; }
+#p3x .ln { position: absolute; left: -10px; top: 34px; height: 8px; border-radius: 4px; background: #FF3B30; width: 0; }
+.stamp { position: absolute; white-space: nowrap; font-family: G; background: var(--hl); color: #1D1B19; border-radius: 18px; box-shadow: 0 14px 34px rgba(60,40,0,.3); opacity: 0; }
+
+/* things standing on the wall behind her head */
+.w { position: absolute; left: 0; top: 0; opacity: 0; white-space: nowrap; will-change: transform, opacity; }
+.w > div { transform: translate(-50%, -50%); }
+.word { font-family: G; color: var(--ac); letter-spacing: -4px; text-shadow: 0 14px 34px rgba(240, 83, 43, .22); }
+.word.ink { color: var(--tx); text-shadow: 0 14px 30px rgba(0,0,0,.14); }
+.ychip { font-family: G; font-size: 62px; background: var(--hl); color: #1D1B19; border-radius: 22px; padding: 22px 34px 14px; box-shadow: 0 16px 36px rgba(60,40,0,.26); }
+.cchip { font-size: 60px; font-weight: 800; letter-spacing: -1px; background: var(--ac); color: #fff; border-radius: 60px; padding: 18px 40px; box-shadow: 0 16px 36px rgba(240,83,43,.34); }
+.wpill { font-size: 50px; font-weight: 800; letter-spacing: -1px; background: #fff; color: var(--tx); border-radius: 60px; padding: 20px 38px; box-shadow: 0 16px 40px rgba(40,30,20,.2); border: 3px solid rgba(29,27,25,.08); }
+.lab { font-size: 38px; font-weight: 800; letter-spacing: 1px; color: #fff; background: rgba(29,27,25,.82); border-radius: 40px; padding: 10px 26px; }
+.dotn { width: 128px; height: 128px; border-radius: 50%; background: var(--ac); color: #fff; font-family: G; font-size: 72px; line-height: 142px; text-align: center; box-shadow: 0 16px 36px rgba(240,83,43,.34); }
+.coin { width: 136px; height: 136px; border-radius: 50%; background: var(--hl); border: 9px solid #F2B600; color: #7A5B00; font-family: G; font-size: 78px; line-height: 132px; text-align: center; box-shadow: 0 16px 36px rgba(120,90,0,.3); }
+.bang { width: 210px; height: 210px; border-radius: 50%; background: var(--ac); color: #fff; font-family: G; font-size: 150px; line-height: 232px; text-align: center; box-shadow: 0 20px 50px rgba(240,83,43,.4); }
+.bar { width: 800px; height: 34px; border-radius: 17px; background: rgba(29,27,25,.14); position: relative; }
+.bar i { position: absolute; left: 0; top: 0; height: 34px; border-radius: 17px; background: var(--ac); width: 0; display: block; }
+.bar u { position: absolute; top: -8px; width: 50px; height: 50px; margin-left: -25px; border-radius: 50%; background: #fff; border: 9px solid var(--ac); text-decoration: none; display: block; }
+.bar em { position: absolute; top: 52px; transform: translateX(-50%); font-style: normal; font-size: 40px; font-weight: 800; color: var(--tx); background: #fff; border-radius: 30px; padding: 6px 20px; box-shadow: 0 8px 20px rgba(0,0,0,.14); opacity: 0; }
+#tile { width: 440px; height: 440px; border-radius: 110px;
+  background: radial-gradient(circle at 30% 107%, #FDF497 0%, #FDF497 5%, #FD5949 45%, #D6249F 60%, #285AEB 92%);
+  box-shadow: 0 40px 80px rgba(140, 40, 70, .32), inset 0 -14px 0 rgba(0,0,0,.09), inset 0 10px 0 rgba(255,255,255,.28); position: relative; }
+#tile .cam { position: absolute; left: 96px; top: 96px; width: 248px; height: 248px; border: 23px solid #fff; border-radius: 74px; }
+#tile .cam i { position: absolute; left: 51px; top: 51px; width: 100px; height: 100px; border: 23px solid #fff; border-radius: 50%; display: block; }
+#tile .cam b { position: absolute; right: 18px; top: 18px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
+.doc { width: 250px; height: 310px; border-radius: 26px; background: #fff; box-shadow: 0 22px 50px rgba(40,30,20,.24); border: 3px solid rgba(29,27,25,.06); position: relative; }
+.doc b { position: absolute; left: 26px; top: 26px; width: 120px; height: 22px; border-radius: 11px; background: var(--ac); }
+.doc i { position: absolute; left: 26px; height: 14px; border-radius: 7px; background: #DDD4C7; display: block; }
+.doc em { position: absolute; left: -16px; bottom: -22px; font-style: normal; font-family: G; font-size: 40px; background: var(--hl); border-radius: 14px; padding: 12px 18px 6px; box-shadow: 0 10px 24px rgba(60,40,0,.26); }
+.strike { position: absolute; left: -3%; top: 46%; height: 16px; border-radius: 8px; background: var(--ac); width: 0; transform: rotate(-4deg); transform-origin: 0 50%; }
+
+#sub { position: absolute; left: 0; width: 1080px; height: 150px; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+#sub .c { display: inline-block; }
+#sub .ww { display: inline-block; white-space: nowrap; }
+#sub.full { font-family: P; font-weight: 700; font-size: 72px; letter-spacing: -1.5px; color: #fff; -webkit-text-stroke: 7px rgba(22,18,16,.9); paint-order: stroke fill; text-shadow: 0 4px 14px rgba(0,0,0,.55), 0 0 34px rgba(0,0,0,.4); }
+#sub.full .e1 { color: #FFE14D; font-weight: 800; }
+#sub.full .e2 { font-family: G; font-size: 1.3em; letter-spacing: -1px; -webkit-text-stroke: 10px #1A1512; margin: 0 6px; }
+#sub.full .e3 { font-family: G; font-size: 1.72em; letter-spacing: -2px; -webkit-text-stroke: 13px #1A1512; margin: 0 6px; }
+#sub.split { font-family: P; font-weight: 700; font-size: 62px; color: #1D1B19; letter-spacing: -1.5px; }
+#sub.split .e1 { color: #F0532B; font-weight: 800; }
+#sub.split .e2, #sub.split .e3 { color: #F0532B; font-weight: 800; font-size: 1.16em; padding: 0 10px; background-image: linear-gradient(#FFE14D, #FFE14D); background-repeat: no-repeat; background-position: 0 86%; }
+</style></head>
+<body><div id="stage">
+<img id="v">
+<div id="shade"></div>
+<div id="bg"><div class="blob b1" id="bl1"></div><div class="blob b2" id="bl2"></div><div class="blob b3" id="bl3"></div></div>
+
+<div id="panel">
+  <div id="ph"><div id="phn"></div><div id="phe"></div><div id="pht"></div><div id="dots"><i></i><i></i><i></i></div></div>
+  <div class="body" id="b1">
+    <div class="slot" style="left:0;top:0;width:460px;height:196px"></div><div class="slot" style="left:480px;top:0;width:460px;height:196px"></div><div class="slot" style="left:0;top:216px;width:460px;height:196px"></div><div class="slot" style="left:480px;top:216px;width:460px;height:196px"></div>
+    <div class="tile w1" id="p1t0" style="left:0;top:0"><small>방법 1</small><b>제휴마케팅</b><div class="ck"></div></div>
+    <div class="tile w1" id="p1t1" style="left:480px;top:0"><small>방법 2</small><b>콘텐츠 제작 대행</b><div class="ck"></div></div>
+    <div class="tile w1" id="p1t2" style="left:0;top:216px"><small>방법 3</small><b>광고</b><div class="ck"></div></div>
+    <div class="tile w1" id="p1t3" style="left:480px;top:216px"><small>방법 4</small><b>협찬</b><div class="ck"></div></div>
+    <div class="tile" id="p1ok"><span class="ac g" style="font-size:54px;line-height:1;padding-top:8px">OK</span>계정이 유명하지 않아도 가능</div>
+  </div>
+  <div class="body" id="b2">
+    <div class="slot" style="left:0;top:0;width:940px;height:176px"></div><div class="slot" style="left:0;top:197px;width:940px;height:176px"></div><div class="slot" style="left:0;top:394px;width:940px;height:176px"></div>
+    <div class="tile r2" id="p2r0" style="top:0"><small>상황 1</small><b>팔 상품이 없다</b><em>뭘 팔아야 될지 모르겠다</em><svg class="arw" width="70" height="44" viewBox="0 0 70 44"><path d="M6,22 L56,22 M40,6 L60,22 L40,38" fill="none" stroke="#C4B9AA" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="q">?</div><div class="tag" id="p2g0">제휴마케팅</div></div>
+    <div class="tile r2" id="p2r1" style="top:197px"><small>상황 2</small><b>잘하는 게 있다</b><em>주변에서 자꾸 물어본다</em><svg class="arw" width="70" height="44" viewBox="0 0 70 44"><path d="M6,22 L56,22 M40,6 L60,22 L40,38" fill="none" stroke="#C4B9AA" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="q">?</div><div class="tag" id="p2g1">경험·노하우 판매</div></div>
+    <div class="tile r2" id="p2r2" style="top:394px"><small>상황 3</small><b>팔 거리가 있다</b><em>사업 · 판매할 상품</em><svg class="arw" width="70" height="44" viewBox="0 0 70 44"><path d="M6,22 L56,22 M40,6 L60,22 L40,38" fill="none" stroke="#C4B9AA" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="q">?</div><div class="tag" id="p2g2">내 상품 판매</div></div>
+  </div>
+  <div class="body" id="b3">
+    <div class="slot" style="left:0;top:0;width:940px;height:200px"></div><div class="slot" style="left:0;top:310px;width:940px;height:250px"></div>
+    <div class="tile r3" id="p3x" style="top:0;height:200px"><div class="mk" style="background:#B5AB9E">✕</div><small class="mut">많이 하는 순서</small><b style="color:#8D857B">무작정 팔로워 늘리기<div class="ln"></div></b></div>
+    <svg id="p3ar" style="position:absolute;left:440px;top:214px;opacity:0" width="60" height="80" viewBox="0 0 60 80"><path d="M30,6 L30,66 M8,46 L30,72 L52,46" fill="none" stroke="#F0532B" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="tile r3" id="p3o" style="top:310px;height:250px;border-color:var(--ac);background:#fff"><div class="mk" style="background:var(--ac);top:76px">✓</div><small class="ac" style="top:58px">먼저 할 것</small><b style="top:102px">수익화 방식 정하기</b>
+      <div class="stamp" id="p3s" style="right:-18px;top:-34px;font-size:54px;padding:16px 30px 10px">이것부터</div></div>
+  </div>
+</div>
+
+<div id="wall"></div>
+<canvas id="cut" width="720" height="1280"></canvas>
+<div id="sub"></div>
+</div>
+
+<script>
+const FPS = 30, $ = id => document.getElementById(id)
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+const pr = (t, s, d) => clamp((t - s) / d)
+const io = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
+const eo = x => 1 - Math.pow(1 - x, 3)
+const back = x => { const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2) }
+const lerp = (a, b, p) => a + (b - a) * p
+let CLIPS = [], TOTAL = 0
+// A time on the original becomes a time on the finished video.
+const T = s => { for (const c of CLIPS) if (s >= c.a - 0.02 && s <= c.b + 0.02) return c.at + (s - c.a); let best = CLIPS[0]; for (const c of CLIPS) if (c.a <= s) best = c; return best.at + Math.min(s - best.a, best.b - best.a) }
+const C = k => CLIPS[Math.min(k, CLIPS.length - 1)].at, CE = k => k + 1 < CLIPS.length ? CLIPS[k + 1].at : TOTAL / FPS      // where a clip starts / ends on the finished video
+
+// Each clip: p = which card is up (the speaker is cut out and set below it); otherwise the whole picture at closeness z.
+const Z = [1, 1.10, 1, 1.08, 1, 1.12, 1, 1.08, 1.14, 1, 1.06, 1.14, 1, 1.08, 1, 1.06, 1, 1.06, 1.14, 1, 1.08, 1, 1.06, 1, 1.12, 1, 1.10, 1, 1.08, 1, 1.10, 1, 1.08, 1, 1.12, 1, 1.06, 1, 1, 1.14, 1.04, 1, 1.10, 1]
+const CARD = { 14: 1, 15: 1, 16: 1, 17: 1, 21: 2, 22: 2, 23: 2, 35: 3, 36: 3, 37: 3 }
+const SHOT = Z.map((z, k) => ({ z, p: CARD[k] || 0, m: CARD[k] ? 1 : 0 }))
+const HEAD = { 1: ['WAYS', '팔로워 적어도 되는 방법'], 2: ['START', '내 상황별 시작 루트'], 3: ['ORDER', '순서부터 바꾸기'] }
+const HX = 545, HY = 640                                                                                   // about where her head is on the picture
+
+// Subtitles, on the original's time: [start, text] ..., then where the stretch ends.
+const SPEECH = [
+  [[1.22, '여러분이 지금'], 2.25], [[4.53, '[인스타]를 하고 있다'], 5.80], [[7.92, '그리고 인스타로'], [9.13, '한 번이라도'], 10.15],
+  [[11.83, '{돈을 벌어보고 싶다}'], [12.91, '하셨다면'], [13.48, '이 영상 꼭'], [14.12, '{{끝까지 보세요}}'], 15.0],
+  [[17.32, '제가 지금부터'], [18.33, '[팔로워]가 많지 않아도'], 20.35], [[24.17, '인스타로 {수익화}하는 방법'], [25.82, '바로 알려드릴게요'], 26.9],
+  [[29.23, '제가 콘텐츠로'], [30.08, '수익화한 지는 {15년}'], 31.27], [[44.43, '인스타로 수익화한 지는'], [45.62, '한 {10년} 가까이 됐거든요'], 47.46],
+  [[54.02, '근데 생각보다 이거'], [54.73, '모르시는 분들이'], [56.01, '{너무 많아서}'], [56.77, '제가 한번 [정리]해'], [57.49, '드리려고 합니다'], 58.55],
+  [[61.63, '많은 분들이'], [62.24, '인스타로 수익화한다고 하면'], 64.6], [[70.51, '[팔로워]를 많이 모아서'], [72.62, '[상품 판매]부터 하는 것만'], [74.80, '생각을 하시거든요'], 75.85],
+  [[77.97, '근데 {실제로는}'], 79.55], [[81.85, '팔로워가 {많지 않아도}'], 83.7], [[85.60, '인스타에서'], [86.42, '돈을 벌 수 있는 방법이'], 88.1], [[88.41, '{생각보다 많아요}'], 89.15],
+  [[95.01, '예를 들면'], [95.79, '{제휴마케팅}'], 96.55], [[99.47, '{콘텐츠 제작 대행}'], 100.75], [[101.11, '{광고}'], 101.8], [[104.58, '{협찬} 같은'], [105.08, '방법들이 있어요'], 106.15],
+  [[108.96, '계정이 엄청'], [109.56, '[유명하지 않아도]'], [110.91, '가능한 방법이고요'], 112.06],
+  [[115.21, '근데 여기서 꼭'], [116.02, '{짚고 넘어가야}'], [116.98, '될 게 있어요'], 117.5], [[120.03, '[사람]마다'], 120.68], [[121.00, '[상황]마다'], 121.56],
+  [[123.93, '당장 시작할 수 있는'], [125.32, '{수익화 루트}가'], [126.49, '다르잖아요'], 127.3],
+  [[134.91, '특별한 [상품이 없고]'], [136.22, '뭘 팔아야 될지 모르겠다'], [137.76, '하시는 분들은'], [138.78, '{이걸} 한번 해보시고요'], 140.42],
+  [[142.32, '[잘하는 게 있다]'], [143.45, '나는 좀 특별한 경험이 있어서'], [145.15, '주변에서 자꾸'], [145.77, '나한테 [물어본다]'], [146.80, '하시는 분들은'], 147.43], [[147.82, '{이걸} 한번 해보시고요'], 149.4],
+  [[160.23, '그리고 현재 내가'], [161.13, '[사업]이나'], [161.73, '[판매할 거리]가 있다'], [162.80, '하시는 분들은'], [163.48, '{이렇게} 한번 해보세요'], 164.7],
+  [[169.38, '문제는 많은 분들이'], [170.58, '이 순서를'], [171.19, '{{거꾸로}}'], [171.69, '하고 있다는 거예요'], 172.4],
+  [[175.45, '일단 [팔로워]부터'], [176.92, '많이 모아야 된다고 생각해서'], 178.34], [[178.74, '{몇 달} 동안'], [179.32, '{몇 년} 동안'], [180.47, '무분별하게'], [181.35, '[팔로워만] 일단'], [182.55, '많이 모으십니다'], 183.16],
+  [[186.88, '근데 저도 처음부터'], [188.13, '팔로워가 많아서'], [189.42, '수익화에 성공한 게'], [190.58, '{아니거든요}'], 191.25],
+  [[201.03, '저는 팔로워가'], [201.86, '{{88명}}일 때'], [203.00, '처음 [수익화]에 성공해서'], [204.22, '지금까지 계속'], [204.97, '{성장해 왔습니다}'], 206.4],
+  [[220.60, '단편적인 사례 말고'], [222.07, '그냥 나만 된 사례 말고요'], [224.08, '{내 상황에 맞는} 사례들'], [225.63, '정리한 거 한번'], [226.39, '보내드려 볼게요'], 227.37],
+  [[231.90, '[직장인]이든'], [232.71, '[주부]든'], 233.45], [[234.91, '[자영업자]든 누구든'], [236.02, '보실 수 있게 정리해놨어요'], 237.52],
+  [[240.22, '인스타에서 꼭'], [241.09, '돈을 번다는 게'], [242.16, '[인플루언서]가 된다는 건'], [243.98, '{아니거든요}'], 244.57],
+  [[246.73, '내가 가진'], [247.27, '[경험]이나'], [247.98, '[기술]'], [248.95, '[상품]'], 249.34], [[251.07, '심지어 [콘텐츠를 만드는 능력]'], [253.32, '자체도'], 253.98], [[256.02, '{수익으로 연결}될 수 있어요'], 257.36],
+  [[259.85, '그래서 {중요한 건}'], 261.14], [[262.51, '무작정 [팔로워]를'], [263.53, '늘리는 게 아니라'], 264.43],
+  [[266.97, '나는 어떤 방식으로'], [268.66, '[수익화]를 하고 싶은지'], [269.86, '{이것부터}'], [270.40, '정하셔야 됩니다'], 271.25],
+  [[275.08, '이렇게 [방법이 많은데]'], 277.1], [[279.01, '아직도'], 280.27], [[281.11, '[팔로워]를 먼저'], [282.26, '생각하시는 분들이 많아요'], 283.6],
+  [[288.00, '인스타로 수익화'], [289.05, '해보고 싶으신 분들은'], 289.93], [[291.72, '[팔로워]부터'], [292.71, '늘리지 말고'], 293.79],
+  [[295.29, '{나에게 맞는}'], [295.85, '{수익화 방법}부터'], [296.88, '꼭 한번 {{찾아보세요}}'], 298.3]]
+let SUBS = []
+const letters = text => { const out = []; let cls = ''
+  for (let i = 0; i < text.length; i++) { const c = text[i], d = text[i + 1]
+    if (c === '{' && d === '{') { cls = 'e3'; i++ } else if (c === '}' && d === '}') { cls = ''; i++ } else if (c === '{') cls = 'e2'; else if (c === '[') cls = 'e1'; else if (c === '}' || c === ']') cls = ''; else out.push([c, cls]) }
+  return out }
+const lineHtml = text => { let html = '', open = null, j = 0
+  for (const [c, cls] of letters(text)) { if (cls !== open) { if (open !== null) html += '</span>'; html += `<span class="ww ${cls}">`; open = cls }
+    html += c === ' ' ? '<span class="c" style="width:.26em"></span>' : `<span class="c" data-j="${j++}">${c}</span>` }
+  return html + '</span>' }
+
+// Things on the wall.  x, y = where the middle sits on the picture; a = when it comes out from behind her head; b = when it goes back.
+// Times given as numbers are the original's seconds; ['c', k] = start of clip k, ['e', k] = end of clip k.
+const arrowSvg = `<svg width="150" height="60" viewBox="0 0 150 60"><path d="M8,30 L126,30 M100,8 L132,30 L100,52" fill="none" stroke="#F0532B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+const routesSvg = `<svg width="900" height="330" viewBox="0 0 900 330"><g fill="none" stroke="#F0532B" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+  <path id="rt0" d="M400,320 C360,220 250,150 130,120" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/><path id="rt1" d="M450,320 L450,60" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/><path id="rt2" d="M500,320 C540,220 650,150 770,120" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>
+  <path id="rh0" d="M176,92 L124,120 L164,160" opacity="0"/><path id="rh1" d="M416,98 L450,56 L484,98" opacity="0"/><path id="rh2" d="M724,92 L776,120 L736,160" opacity="0"/></g></svg>`
+const riseSvg = `<svg width="300" height="260" viewBox="0 0 300 260"><path id="up0" d="M20,236 C90,226 130,170 170,130 C200,100 230,70 270,34" fill="none" stroke="#F0532B" stroke-width="16" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/><path id="up1" d="M214,26 L276,28 L270,90" fill="none" stroke="#F0532B" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity="0"/></svg>`
+const WALL = [
+  { id: 'tile', x: 545, y: 330, a: ['c', 0], b: ['c', 2], rot: -8, html: '<div id="tile"><div class="cam"><i></i><b></b></div></div>', zoomIn: 1 },
+  { id: 'cn0', x: 230, y: 250, a: 11.75, b: 13.4, rot: -10, html: '<div class="coin">₩</div>' }, { id: 'cn1', x: 545, y: 150, a: 11.87, b: 13.4, rot: 4, html: '<div class="coin">₩</div>' }, { id: 'cn2', x: 860, y: 250, a: 11.99, b: 13.4, rot: 12, html: '<div class="coin">₩</div>' },
+  { id: 'bar0', x: 540, y: 170, a: 13.42, b: ['e', 3], html: '<div class="bar"><i id="bar0f"></i><u id="bar0k"></u></div>', plain: 1 },
+  { id: 'few', x: 250, y: 232, a: 18.33, b: ['e', 4], rot: -6, html: '<div class="ychip" style="font-size:54px">팔로워 적어도</div>' },
+  { id: 'wsu', x: 540, y: 216, a: 24.6, b: ['e', 5], html: '<div class="word" style="font-size:212px">수익화</div>' },
+  { id: 'l15', x: 290, y: 96, a: 29.5, b: ['e', 7], html: '<div class="lab">콘텐츠 수익화</div>', plain: 1 }, { id: 'n15', x: 290, y: 226, a: 30.5, b: ['e', 7], html: '<div class="word" style="font-size:160px"><span id="n15v">15</span>년</div>' },
+  { id: 'l10', x: 800, y: 96, a: 44.5, b: ['e', 7], html: '<div class="lab">인스타 수익화</div>', plain: 1 }, { id: 'n10', x: 800, y: 226, a: 45.62, b: ['e', 7], html: '<div class="word" style="font-size:160px"><span id="n10v">10</span>년</div>' },
+  { id: 'sum', x: 846, y: 296, a: 57.19, b: ['e', 8], rot: 6, html: '<div class="doc"><b></b><i style="top:76px;width:190px"></i><i style="top:112px;width:160px"></i><i style="top:148px;width:180px"></i><i style="top:184px;width:130px"></i><i style="top:220px;width:170px"></i><em>한 번에 정리</em></div>' },
+  { id: 'myl', x: 540, y: 92, a: 61.9, b: ['e', 10], html: '<div class="lab">흔한 생각</div>', plain: 1 },
+  { id: 'my0', x: 262, y: 226, a: 70.41, b: ['e', 10], rot: -3, html: '<div class="wpill">팔로워 모으기</div>' }, { id: 'mya', x: 556, y: 226, a: 72.4, b: ['e', 10], html: arrowSvg, plain: 1 }, { id: 'my1', x: 836, y: 226, a: 72.62, b: ['e', 10], rot: 3, html: '<div class="wpill">상품 판매</div>' },
+  { id: 'd1', x: 176, y: 352, a: 87.6, b: ['e', 13], rot: -8, html: '<div class="dotn">1</div>' }, { id: 'd2', x: 380, y: 164, a: 87.74, b: ['e', 13], rot: -3, html: '<div class="dotn">2</div>' }, { id: 'd3', x: 706, y: 164, a: 87.88, b: ['e', 13], rot: 3, html: '<div class="dotn">3</div>' }, { id: 'd4', x: 910, y: 352, a: 88.02, b: ['e', 13], rot: 8, html: '<div class="dotn">4</div>' },
+  { id: 'bang', x: 850, y: 250, a: 116.02, b: ['e', 18], rot: 8, html: '<div class="bang">!</div>' },
+  { id: 'who', x: 244, y: 352, a: 119.92, b: ['e', 20], rot: -5, html: '<div class="ychip">사람마다</div>' }, { id: 'when', x: 846, y: 352, a: 120.89, b: ['e', 20], rot: 5, html: '<div class="ychip">상황마다</div>' },
+  { id: 'rts', x: 545, y: 232, a: 125.2, b: ['e', 20], html: routesSvg, plain: 1 },
+  { id: 'rev', x: 540, y: 216, a: 171.19, b: ['e', 24], html: '<div class="word" style="font-size:206px">거꾸로</div>', flip: 1 },
+  { id: 'fst', x: 256, y: 356, a: 175.55, b: ['e', 25], rot: -6, html: '<div class="ychip" style="font-size:54px">팔로워 먼저</div>' },
+  { id: 'bar1', x: 540, y: 150, a: 178.5, b: ['e', 25], html: '<div class="bar"><i id="bar1f"></i><u id="bar1k"></u><em id="bar1a" style="left:30%">몇 달</em><em id="bar1b" style="left:86%">몇 년</em></div>', plain: 1 },
+  { id: 'l88', x: 270, y: 88, a: 201.3, b: ['e', 27], html: '<div class="lab">팔로워</div>', plain: 1 }, { id: 'n88', x: 540, y: 232, a: 201.86, b: ['e', 27], html: '<div class="word" style="font-size:232px"><span id="n88v">88</span><span style="font-size:.62em">명</span></div>' },
+  { id: 'fir', x: 846, y: 392, a: 203.2, b: ['e', 27], rot: 6, html: '<div class="ychip" style="font-size:54px">첫 수익화</div>' }, { id: 'ups', x: 226, y: 420, a: 204.7, b: ['e', 27], html: riseSvg, plain: 1 },
+  { id: 'doc', x: 846, y: 296, a: 224.08, b: ['e', 30], rot: 6, html: '<div class="doc"><b></b><i style="top:76px;width:190px"></i><i style="top:112px;width:160px"></i><i style="top:148px;width:180px"></i><i style="top:184px;width:130px"></i><i style="top:220px;width:170px"></i><em>상황별 사례</em></div>' },
+  { id: 'j0', x: 232, y: 356, a: 231.75, b: ['e', 30], rot: -6, html: '<div class="ychip">직장인</div>' }, { id: 'j1', x: 330, y: 172, a: 232.71, b: ['e', 30], rot: -3, html: '<div class="ychip">주부</div>' }, { id: 'j2', x: 596, y: 140, a: 234.76, b: ['e', 30], rot: 3, html: '<div class="ychip">자영업자</div>' },
+  { id: 'inf', x: 540, y: 200, a: 242.16, b: ['e', 31], html: '<div class="word ink" style="font-size:150px;position:relative">인플루언서<div class="strike" id="infs"></div></div>' },
+  { id: 'as0', x: 220, y: 356, a: 247.27, b: ['e', 34], rot: -6, html: '<div class="cchip">경험</div>' }, { id: 'as1', x: 330, y: 176, a: 247.98, b: ['e', 34], rot: -3, html: '<div class="cchip">기술</div>' }, { id: 'as2', x: 760, y: 176, a: 248.95, b: ['e', 34], rot: 3, html: '<div class="cchip">상품</div>' },
+  { id: 'as3', x: 826, y: 356, a: 251.31, b: ['e', 34], rot: 5, html: '<div class="cchip" style="font-size:52px">콘텐츠 능력</div>' }, { id: 'won', x: 545, y: 140, a: 255.87, b: ['e', 34], rot: -6, html: '<div class="coin" style="width:170px;height:170px;font-size:98px;line-height:166px">₩</div>' },
+  { id: 'm0', x: 236, y: 356, a: 275.55, b: ['e', 38], rot: -6, html: '<div class="cchip" style="font-size:46px">제휴마케팅</div>' }, { id: 'm1', x: 352, y: 176, a: 275.67, b: ['e', 38], rot: -3, html: '<div class="cchip" style="font-size:46px">제작 대행</div>' }, { id: 'm2', x: 740, y: 176, a: 275.79, b: ['e', 38], rot: 3, html: '<div class="cchip" style="font-size:46px">광고</div>' }, { id: 'm3', x: 846, y: 356, a: 275.91, b: ['e', 38], rot: 6, html: '<div class="cchip" style="font-size:46px">협찬</div>' },
+  { id: 'still', x: 256, y: 356, a: 281.11, b: ['e', 40], rot: -6, html: '<div class="ychip" style="font-size:54px">팔로워 먼저?</div>' },
+  { id: 'nof', x: 268, y: 352, a: 291.65, b: ['e', 42], rot: -6, html: '<div class="wpill" style="color:#8D857B"><span style="color:#FF3B30;font-family:G;margin-right:12px">✕</span>팔로워부터</div>' },
+  { id: 'fit', x: 540, y: 196, a: 295.2, b: ['e', 43], html: '<div class="word" style="font-size:124px;letter-spacing:-3px">나에게 맞는 방법</div>', stay: 1 },
+]
+
+function setup(data) {
+  CLIPS = data.clips; TOTAL = data.frames
+  SPEECH.forEach((run, r) => { const end = run.at(-1), cues = run.slice(0, -1), next = SPEECH[r + 1] ? SPEECH[r + 1][0][0] : 1e9      // the last line of a stretch stays a moment after the voice stops
+    cues.forEach(([s, text], i) => SUBS.push([T(s), T(i + 1 < cues.length ? cues[i + 1][0] : Math.min(end + .35, next - .02)), text, lineHtml(text)])) })
+  const when = v => Array.isArray(v) ? (v[0] === 'c' ? C(v[1]) : CE(v[1])) : T(v)
+  const wall = $('wall')
+  for (const w of WALL) { w.ta = when(w.a); w.tb = when(w.b); const d = document.createElement('div'); d.className = 'w'; d.innerHTML = w.html; wall.appendChild(d); w.el = d; if (!w.html.startsWith('<div')) d.innerHTML = `<div>${w.html}</div>` }
+}
+
+const O = (id, p) => { $(id).style.opacity = p }
+const rise = (id, t, at, { d = .32, dy = 34 } = {}) => { const p = eo(pr(t, at, d)), el = $(id); el.style.opacity = p; el.style.transform = `translateY(${(1 - p) * dy}px)`; return p }
+const pop = (id, t, at, { d = .3, rot = 0, from = .5 } = {}) => { const x = pr(t, at, d), el = $(id); el.style.opacity = clamp(x * 3); el.style.transform = `rotate(${rot}deg) scale(${lerp(from, 1, back(x))})`; return x }
+const dash = (id, p) => $(id).setAttribute('stroke-dashoffset', String(1 - p))
+const load = url => new Promise(done => { const im = new Image(); im.onload = () => done(im); im.onerror = () => done(null); im.src = url })
+const ctx = $('cut').getContext('2d')
+
+function draw(i) {
+  const t = i / FPS
+  let k = 0; for (let n = 0; n < CLIPS.length; n++) if (t >= CLIPS[n].at - 1e-6) k = n
+  const clip = CLIPS[k], shot = SHOT[k], prev = SHOT[Math.max(0, k - 1)], into = t - clip.at, len = clip.b - clip.a
+
+  // ---- the picture: the whole frame, or the speaker lifted off it and set below a card ----
+  const q = pr(t, clip.at, .42), turn = k > 0 && prev.m !== shot.m
+  let bgOp, sp
+  if (!turn) { bgOp = sp = shot.m }
+  else if (shot.m) { bgOp = pr(q, 0, .28); sp = io(pr(q, .12, .88)) }
+  else { sp = 1 - io(pr(q, 0, .75)); bgOp = 1 - pr(q, .75, .25) }
+  const drift = 1 + .02 * (into / Math.max(len, 1))
+  let zf = shot.m ? 1 : shot.z * drift
+  if (k === 3) zf *= 1 + .08 * eo(pr(t, T(14.12), .16))
+  if (k === 27) zf *= 1 + .07 * (eo(pr(t, T(201.86), .14)) - io(pr(t, T(203.0), .4)))
+  if (k === 43) zf *= 1 + .1 * eo(pr(t, T(297.22), .16))
+  const full = { s: zf, x: HX * (1 - zf), y: 600 * (1 - zf) }
+  const under = zz => { const s = .8 * zz; return { s, x: 540 - HX * s, y: 1004 - 300 * s } }                      // cut out: her head top sits just under the card
+  const below = under(shot.m ? shot.z * drift : 1)
+  const pose = { s: lerp(full.s, below.s, sp), x: lerp(full.x, below.x, sp), y: lerp(full.y, below.y, sp) }
+  const hasP = !!shot.p, hadP = k > 0 && !!prev.p, panelIn = hasP ? (hadP ? 1 : eo(pr(q, .3, .7))) : (hadP ? 1 - pr(q, 0, .3) : 0)
+  const v = $('v'), cut = $('cut'), wallEl = $('wall')
+  cut.style.filter = bgOp > .02 ? 'drop-shadow(0 24px 50px rgba(70, 45, 20, .22))' : 'none'
+  cut.style.webkitMaskImage = bgOp > .02 ? 'linear-gradient(90deg, transparent 0, #000 64px, #000 1016px, transparent 1080px)' : 'none'
+  const tf = p => `translate(${p.x}px, ${p.y}px) scale(${p.s})`
+  v.style.transform = tf(full); wallEl.style.transform = tf(full); cut.style.transform = tf(pose)
+  wallEl.style.opacity = 1 - clamp(bgOp * 3)
+  $('bg').style.opacity = bgOp; $('shade').style.opacity = 1 - bgOp
+  $('bl1').style.transform = `translate(${-140 + 60 * Math.sin(t * .5)}px, ${1180 + 50 * Math.cos(t * .4)}px)`
+  $('bl2').style.transform = `translate(${660 + 50 * Math.cos(t * .45)}px, ${-120 + 60 * Math.sin(t * .35)}px)`
+  $('bl3').style.transform = `translate(${620 + 70 * Math.sin(t * .3 + 1)}px, ${1300 + 60 * Math.cos(t * .5 + 2)}px)`
+  const panel = $('panel'); panel.style.opacity = panelIn; panel.style.transform = `translateY(${(1 - panelIn) * -70}px) scale(${lerp(.96, 1, panelIn)})`
+
+  // ---- card header ----
+  const pn = shot.p || prev.p || 1
+  let pstart = clip.at; for (let n = shot.p ? k : k - 1; n >= 0 && SHOT[n].p === pn; n--) pstart = CLIPS[n].at
+  const hp = eo(pr(t, pstart + .2, .35))
+  $('phn').textContent = '0' + pn; $('phe').textContent = HEAD[pn][0]; $('pht').textContent = HEAD[pn][1]
+  $('phn').style.transform = `scale(${lerp(.4, 1, back(pr(t, pstart + .15, .32)))})`
+  $('phe').style.opacity = hp; $('pht').style.opacity = hp; $('pht').style.transform = `translateX(${(1 - hp) * 40}px)`
+  $('pht').style.fontSize = HEAD[pn][1].length > 10 ? '50px' : '56px'
+  ;[...$('dots').children].forEach((d, n) => d.className = n === pn - 1 ? 'on' : '')
+  for (let n = 1; n <= 3; n++) O('b' + n, shot.p === n || (!shot.p && prev.p === n) ? 1 : 0)
+
+  // ---- card 1: the ways, each named as she says it ----
+  { const at = [95.79, 99.47, 101.05, 104.58].map(T); let cur = -1; at.forEach((a, n) => { if (t >= a) cur = n })
+    at.forEach((a, n) => { const x = pop('p1t' + n, t, a, { from: .7, d: .28 }), el = $('p1t' + n), on = cur === n && t < T(109.3)
+      el.style.borderColor = on ? '#F0532B' : 'transparent'; el.style.background = on ? '#fff' : '#F7F2EB'; el.querySelector('.ck').style.transform = `scale(${back(pr(t, a + .12, .26))})` })
+    const ok = eo(pr(t, T(109.56), .32)); $('p1ok').style.opacity = ok; $('p1ok').style.transform = `translateY(${(1 - ok) * 30}px)` }
+
+  // ---- card 2: by situation; the route lands when she says "이걸" ----
+  { const rows = [[C(21) + .25, 138.78], [C(22) + .1, 147.82], [C(23) + .1, 163.48]]
+    rows.forEach(([a, g], n) => { const x = eo(pr(t, a, .34)), el = $('p2r' + n), gt = T(g), hit = pr(t, gt, .28), on = t >= a && (n === 2 || t < rows[n + 1][0])
+      el.style.opacity = x; el.style.transform = `translateY(${(1 - x) * 40}px)`; el.style.borderColor = on ? '#F0532B' : 'transparent'; el.style.background = on ? '#fff' : '#F7F2EB'
+      const tag = $('p2g' + n); tag.style.opacity = clamp(hit * 3); tag.style.transform = `scale(${lerp(1.6, 1, back(hit))}) rotate(${lerp(-6, 0, eo(hit))}deg)`
+      el.querySelector('.q').style.opacity = 1 - clamp(hit * 3); el.querySelector('.arw path').setAttribute('stroke', t >= gt ? '#F0532B' : '#C4B9AA') }) }
+
+  // ---- card 3: the order ----
+  { const xa = eo(pr(t, T(262.38), .34)), el = $('p3x'); el.style.opacity = xa; el.style.transform = `translateY(${(1 - xa) * 40}px)`
+    el.querySelector('.ln').style.width = io(pr(t, T(263.9), .5)) * 104 + '%'
+    O('p3ar', eo(pr(t, T(266.97), .3)))
+    const xo = eo(pr(t, T(267.3), .36)), eo2 = $('p3o'); eo2.style.opacity = xo; eo2.style.transform = `translateY(${(1 - xo) * 40}px) scale(${1 + .03 * (eo(pr(t, T(269.86), .16)) - io(pr(t, T(270.4), .4)))})`
+    pop('p3s', t, T(269.86), { rot: -5, from: 1.8, d: .26 }) }
+
+  // ---- the wall: each thing comes out from behind her head and goes back ----
+  for (const w of WALL) { const el = w.el
+    if (t < w.ta || t >= w.tb) { el.style.opacity = 0; continue }
+    const x = pr(t, w.ta, w.zoomIn ? .36 : .34), e = w.plain ? eo(x) : back(x), out = w.stay ? 0 : io(pr(t, w.tb - .2, .2))
+    const dx = (HX - w.x) * .7, dy = (HY - w.y) * .55, bob = Math.sin(t * 2 + w.x * .01) * 5
+    let sc = w.plain ? lerp(.9, 1, e) : lerp(.35, 1, e), px = dx * (1 - e) + dx * .5 * out, py = dy * (1 - e) + dy * .5 * out + bob, rot = (w.rot || 0) + (w.flip ? lerp(180, 0, eo(x)) : 0)
+    if (w.zoomIn) { const a = eo(x); sc = lerp(4.4, 1, a); px = lerp(0, 0, a) + dx * .5 * out; py = lerp(520, 0, a) + bob + dy * .5 * out; rot = lerp(10, w.rot, a) }
+    el.style.opacity = clamp(x * (w.zoomIn ? 30 : 4)) * (1 - out)
+    el.style.transform = `translate(${w.x + px}px, ${w.y + py}px) rotate(${rot}deg) scale(${sc * (1 - .3 * out)})` }
+  // their own little motions
+  { const f0 = io(pr(t, T(13.5), 1.35)); $('bar0f').style.width = f0 * 100 + '%'; $('bar0k').style.left = f0 * 100 + '%'
+    $('n15v').textContent = Math.round(lerp(1, 15, eo(pr(t, T(30.5), .5)))); $('n10v').textContent = Math.round(lerp(1, 10, eo(pr(t, T(45.62), .5))))
+    const sh = pr(t, T(116.02), .5); WALL.find(w => w.id === 'bang').el.firstElementChild.style.transform = `translate(-50%, -50%) rotate(${sh < 1 ? Math.sin(t * 60) * 10 * (1 - sh) : 0}deg)`
+    ;[0, 1, 2].forEach(n => { const p = io(pr(t, T(125.5) + n * .14, .5)); dash('rt' + n, p); $('rh' + n).setAttribute('opacity', p > .96 ? 1 : 0) })
+    const f1 = io(pr(t, T(178.6), 3.9)); $('bar1f').style.width = f1 * 100 + '%'; $('bar1k').style.left = f1 * 100 + '%'
+    ;[['bar1a', 178.74], ['bar1b', 179.5]].forEach(([id, s]) => { const p = eo(pr(t, T(s), .26)); $(id).style.opacity = p; $(id).style.transform = `translateX(-50%) translateY(${(1 - p) * 14}px)` })
+    $('n88v').textContent = Math.round(lerp(1, 88, eo(pr(t, T(201.86), .4))))
+    const u = io(pr(t, T(204.9), .7)); dash('up0', u); $('up1').setAttribute('opacity', u > .96 ? 1 : 0)
+    $('infs').style.width = io(pr(t, T(243.85), .34)) * 106 + '%' }
+
+  // ---- subtitle: one short line; the letters come into focus one after another, the strong words light up ----
+  { const sub = $('sub'); let ci = -1; SUBS.forEach((c, n) => { if (t >= c[0] && t < c[1]) ci = n })
+    const dark = sp > .96
+    sub.className = dark ? 'split' : 'full'
+    sub.style.top = lerp(1215, 868, sp) + 'px'                                                              // the line's middle is 75 below this
+    if (ci < 0) { if (sub.dataset.ci !== '') { sub.innerHTML = ''; sub.dataset.ci = '' } }
+    else { const cue = SUBS[ci]; if (sub.dataset.ci !== String(ci)) { sub.innerHTML = cue[3]; sub.dataset.ci = String(ci) }
+      const cs = sub.querySelectorAll('.c[data-j]'), gap = Math.min(.03, .2 / Math.max(cs.length, 1))
+      cs.forEach((el, j) => { const x = pr(t, cue[0] + j * gap, .15); el.style.opacity = x; el.style.filter = x < 1 ? `blur(${(1 - x) * 9}px)` : 'none'; el.style.transform = `translateY(${(1 - eo(x)) * 16}px)` })
+      sub.querySelectorAll('.ww.e2, .ww.e3').forEach(w => { const at = cue[0] + (+w.querySelector('.c[data-j]').dataset.j) * gap, g = 1 - eo(pr(t, at, .55)), p0 = eo(pr(t, at, .24))
+        w.style.transform = `scale(${lerp(1.22, 1, p0)})`
+        if (dark) { w.style.backgroundSize = `${eo(pr(t, at + .12, .3)) * 100}% 34%`; w.style.textShadow = 'none'; w.style.color = '' }
+        else { w.style.backgroundSize = '0 0'; w.style.color = `rgb(255, ${Math.round(lerp(225, 246, g))}, ${Math.round(lerp(77, 196, g))})`; w.style.textShadow = `0 0 ${14 + 64 * g}px rgba(255, 196, 40, ${.5 + .5 * g}), 0 6px 16px rgba(0,0,0,.5)` } }) } }
+
+  const name = String(clip.f0 + Math.min(clip.n - 1, Math.round(into * FPS)) + 1).padStart(4, '0')
+  v.src = `/src/f${name}.jpg`
+  return Promise.all([v.decode().catch(() => {}), Promise.all([load(`/src/f${name}.jpg`), load(`/mask/f${name}.png`)]).then(([frame, matte]) => {
+    ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, 720, 1280)
+    if (frame && matte) { ctx.drawImage(frame, 0, 0, 720, 1280); ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(matte, 0, 0, 720, 1280) } })])
+}
+window.draw = draw
+window.audit = () => SUBS.map(c => { const el = $('sub'), out = { text: c[2].replace(/[\[\]{}]/g, ''), dur: +(c[1] - c[0]).toFixed(2) }; for (const cls of ['full', 'split']) { el.className = cls; el.innerHTML = c[3]; let w = 0; el.querySelectorAll('.ww').forEach(x => w += x.getBoundingClientRect().width); out[cls] = Math.round(w) } el.innerHTML = ''; el.dataset.ci = ''; return out })
+window.ready = fetch('/clips.json').then(r => r.json()).then(setup)
+</script>
+</body></html>

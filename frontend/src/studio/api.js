@@ -60,6 +60,13 @@ export const studio = {
   // 통째로 맡기기: the talk with 훅ai about this video and how far its editing has got; asking starts it editing (a few minutes).
   assistant: id => creatorRequest(`/creator-tools/studio/media/${id}/assistant`),
   askAssistant: (id, revision, message) => creatorRequest(`/creator-tools/studio/media/${id}/assistant`, { method: 'POST', body: { revision, message } }),
+  desk: id => creatorRequest(`/creator-tools/studio/media/${id}/desk`),
+  deskAsk: (id, body) => creatorRequest(`/creator-tools/studio/media/${id}/desk`, { method: 'POST', body }),
+  deskEdit: (id, body) => creatorRequest(`/creator-tools/studio/media/${id}/desk/edit`, { method: 'POST', body }),
+  deskBack: (id, n) => creatorRequest(`/creator-tools/studio/media/${id}/desk/back`, { method: 'POST', body: { n } }),
+  deskWorkers: () => creatorRequest('/creator-tools/studio/edit-desk/workers'),
+  deskAddWorker: name => creatorRequest('/creator-tools/studio/edit-desk/workers', { method: 'POST', body: { name } }),
+  deskRemoveWorker: name => creatorRequest(`/creator-tools/studio/edit-desk/workers/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 }
 
 export function compactCount(value) {

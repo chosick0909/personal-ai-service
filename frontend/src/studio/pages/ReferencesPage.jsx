@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Trash2, Sparkles, Check, ListOrdered, Clapperboard, PenLine, Quote, Plus, Link2, Upload, FileText, X, LoaderCircle, StickyNote } from 'lucide-react'
+import { Trash2, Sparkles, Check, ListOrdered, Clapperboard, Scissors, PenLine, Quote, Plus, Link2, Upload, FileText, X, LoaderCircle, StickyNote } from 'lucide-react'
 import { apiFetch, parseApiResponse, createApiError } from '../../lib/api'
 import { useStudio } from '../context'
 import { studio } from '../api'
 import { ReelCard, PlayerModal } from './ReelsPage'
 import HookLoader from '../HookLoader'
 
-const FILTERS = [['all', '전체'], ['hook', '첫 문장이 좋았던'], ['structure', '흐름이 좋았던'], ['filming', '촬영/편집이 좋았던'], ['caption', '캡션이 좋았던']]
-const LIKES = [['hook', '첫 문장이 좋아요', Quote], ['structure', '흐름이 좋아요', ListOrdered], ['filming', '촬영/편집이 좋아요', Clapperboard], ['caption', '캡션이 좋아요', PenLine]]
+// 촬영방식 and 편집 are marked apart where 통째로 맡기기 can take an editing reference (features.macEdit); elsewhere they stay one mark.
+const FILTERS = split => [['all', '전체'], ['hook', '첫 문장이 좋았던'], ['structure', '흐름이 좋았던'], ...(split ? [['filming', '촬영방식이 좋았던'], ['editing', '편집이 좋았던']] : [['filming', '촬영/편집이 좋았던']]), ['caption', '캡션이 좋았던']]
+const LIKES = split => [['hook', '첫 문장이 좋아요', Quote], ['structure', '흐름이 좋아요', ListOrdered], ...(split ? [['filming', '촬영방식이 좋아요', Clapperboard], ['editing', '편집이 좋아요', Scissors]] : [['filming', '촬영/편집이 좋아요', Clapperboard]]), ['caption', '캡션이 좋아요', PenLine]]
 
 // 추가하기: an Instagram or YouTube link, a video file or a pasted script becomes a reference and is analyzed right away.
 function AddReferenceModal({ onClose, onAdded }) {
@@ -67,7 +68,8 @@ function RefMemo({ value, onSave }) {
 }
 
 export default function ReferencesPage() {
-  const { go, toast, analyze } = useStudio()
+  const { go, toast, analyze, features } = useStudio()
+  const split = Boolean(features?.macEdit)
   const [items, setItems] = useState(null)
   const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState('all')
@@ -93,14 +95,14 @@ export default function ReferencesPage() {
   const shown = filter === 'all' ? items : items.filter(r => r.tags.includes(filter))
   return <div className="st-stack">
     <div className="st-page-head"><p>분석하기를 누른 영상과 캐러셀이 자동으로 모여요. 어떤 점이 좋았는지 표시해 두면 기획안 만들 때 바로 찾아 쓸 수 있어요.</p><button type="button" className="st-btn st-btn-primary st-btn-big" onClick={() => setAdding(true)}><Plus size={22} />추가하기</button></div>
-    <div className="st-chips" role="group" aria-label="참고 분류">{FILTERS.map(([id, label]) => <button type="button" key={id} className="st-chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}{id !== 'all' && <span className="st-muted">· {items.filter(r => r.tags.includes(id)).length}</span>}</button>)}</div>
+    <div className="st-chips" role="group" aria-label="참고 분류">{FILTERS(split).map(([id, label]) => <button type="button" key={id} className="st-chip" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}{id !== 'all' && <span className="st-muted">· {items.filter(r => r.tags.includes(id)).length}</span>}</button>)}</div>
     {shown.length === 0 && <div className="st-empty"><strong>{filter === 'all' ? '아직 레퍼런스가 없어요' : '이 분류로 표시한 영상이 없어요'}</strong><span>영감 찾기에서 '분석하기'를 누르거나, 위 '추가하기'로 링크·영상·대본을 직접 넣어보세요.</span><div className="st-row"><button type="button" className="st-btn st-btn-primary" onClick={() => setAdding(true)}><Plus size={18} />추가하기</button><button type="button" className="st-btn" onClick={() => go('reels')}>영감 찾기로 가기</button></div></div>}
     <div className="st-reels">{shown.map(ref => { const carousel = ref.media === 'carousel'
       const reel = { shortcode: ref.id, username: ref.username, title: ref.title, kind: carousel ? 'carousel' : 'reel', slideCount: ref.slideCount, likes: ref.likes, views: ref.views, postedAt: ref.postedAt, caption: ref.caption, permalink: ref.permalink, thumbnailUrl: ref.thumbnailUrl, analysisStatus: ref.analysisStatus, analysisRequests: ref.analysisRequests, source: ref.source }
       return <ReelCard key={ref.id} reel={reel} badge={ref.format ? <span className="st-reel-badge">{ref.format}</span> : null} onPlay={() => carousel ? go('reference', { ref: ref.id }) : setOpen(reel)} onAnalyze={() => go('reference', { ref: ref.id })} onOpenAnalysis={() => go('reference', { ref: ref.id })}
         footer={<button type="button" className="st-reel-ig" aria-label="내 레퍼런스에서 빼기" data-tip="내 레퍼런스에서 빼기" onClick={() => remove(ref)}><Trash2 size={17} /></button>}>
         <div className="st-ref-like"><span className="st-ref-like-title">{carousel ? '이 캐러셀에서 배울 점을 표시해 두세요' : '이 영상에서 배울 점을 표시해 두세요'}</span>
-          <div className="st-tags" role="group" aria-label="참고할 점">{LIKES.map(([tag, label, icon]) => { const Icon = icon; const on = ref.tags.includes(tag); return <button type="button" key={tag} className="st-tag" aria-pressed={on} onClick={() => toggleTag(ref, tag)}>{on ? <Check size={14} /> : <Icon size={14} />}{label}</button> })}</div></div>
+          <div className="st-tags" role="group" aria-label="참고할 점">{LIKES(split).map(([tag, label, icon]) => { const Icon = icon; const on = ref.tags.includes(tag); return <button type="button" key={tag} className="st-tag" aria-pressed={on} onClick={() => toggleTag(ref, tag)}>{on ? <Check size={14} /> : <Icon size={14} />}{label}</button> })}</div></div>
         <RefMemo key={`memo-${ref.id}`} value={ref.memo || ''} onSave={memo => saveMemo(ref, memo)} />
         {!carousel && <button type="button" className="st-btn st-btn-primary st-btn-sm" onClick={() => go('new', { ref: ref.id })}><Sparkles size={16} />이 레퍼런스로 기획안 만들기</button>}
       </ReelCard> })}</div>

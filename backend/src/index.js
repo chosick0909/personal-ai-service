@@ -16,6 +16,7 @@ import { resolveCopilotConversationReference, scopeCopilotConversation } from '.
 import { requireAuth, requireAdmin } from './lib/auth.js'
 import { createCreatorRouter } from './creator-tools/routes.js'
 import { createReelIngestRouter } from './creator-tools/success-reels-routes.js'
+import { createEditDeskWorkerRouter } from './creator-tools/studio/edit-desk.js'
 import { createToolHistoryRouter } from './lib/tool-history.js'
 import { getOpenAIModels, hasOpenAIConfig } from './lib/openai.js'
 import {
@@ -495,6 +496,8 @@ app.get('/api/health', (_req, res) => {
 
 // The Mac mini collector authenticates with its own token, not a user session.
 app.use('/api/creator-ingest', createReelIngestRouter())
+// The Macs that edit handed-over videos authenticate with their own codes.
+app.use('/api/creator-desk', createEditDeskWorkerRouter())
 // Client trial links carry their own key; opening one signs the visitor in as the link's trial account.
 app.use('/api/trial', createTrialRouter())
 app.use('/api', requireAuth)

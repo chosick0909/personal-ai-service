@@ -36,3 +36,12 @@ export function editFramesEnabled(userId, env = process.env) {
   const listed = value.split(',').map(id => id.trim()).filter(Boolean)
   return [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
 }
+
+// 통째로 맡기기 on the Mac (edit-desk.js: the edit is made by Claude Code on a Mac, not by an API call) is tried on
+// 지영's account first, then the accounts listed in CREATOR_MAC_EDIT_IDS; 'all' opens it to everyone who has 편집 틀.
+export function macEditEnabled(userId, env = process.env) {
+  const value = String(env.CREATOR_MAC_EDIT_IDS || '').trim()
+  if (value === 'all') return editFramesEnabled(userId, env)
+  const listed = value.split(',').map(id => id.trim()).filter(Boolean)
+  return [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
+}

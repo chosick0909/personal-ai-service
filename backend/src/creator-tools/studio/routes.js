@@ -34,6 +34,7 @@ import { extractSupportingMaterials } from '../../lib/supporting-materials.js'
 import { registerCarouselRoutes } from './carousel-routes.js'
 import { registerEditFrameRoutes } from './edit-frames.js'
 import { registerEditAgentRoutes } from './edit-agent.js'
+import { registerEditDeskRoutes } from './edit-desk.js'
 import { normalizeCarouselSources, applyCarouselPatch, applyCarouselProposal, companionPlan } from './carousel.js'
 import { designImages } from './carousel-images.js'
 
@@ -41,6 +42,8 @@ let redis
 const sharedRedis = () => { if (!redis) { redis = new Redis({ ...redisConnection(), maxRetriesPerRequest: 1 }); redis.on('error', () => {}) } return redis }
 const deps = () => ({ db: database(), redis: sharedRedis(), makeProviders: signal => createProviders({ db: database(), redis: sharedRedis(), job: { id: null, user_id: null }, signal }) })
 const TAGS = ['hook', 'structure', 'filming', 'caption']
+// 내 레퍼런스 marks what was good about a reference; filming (how it was shot) and editing are marked apart.  Formula kinds stay TAGS.
+const REF_TAGS = [...TAGS, 'editing']
 const uploadMaterials = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 5, fields: 1, fieldSize: 4096 } })
 const uploadVideo = multer({ storage: multer.diskStorage({ destination: (_req, _file, cb) => cb(null, tmpdir()), filename: (_req, _file, cb) => cb(null, `studio-${randomUUID()}.upload`) }), limits: { fileSize: 150 * 1024 * 1024, files: 1 } })
 // 말로 입력: one recording up to about three minutes, read as text by the transcription model.
@@ -116,6 +119,7 @@ export function registerStudioRoutes(router) {
   registerCarouselRoutes(router, deps)
   registerEditFrameRoutes(router, deps)
   registerEditAgentRoutes(router, deps)
+  registerEditDeskRoutes(router, deps)
   const enabled = req => { if (!studio2Enabled(req.auth.userId)) fail('FEATURE_DISABLED', '아직 공개되지 않은 기능입니다.', 404) }
   const owned = async (req, select = '*') => {
     const row = await query(database().from('studio_sessions').select(select).eq('id', uuid(req.params.id)).eq('user_id', req.auth.userId).maybeSingle())
@@ -487,7 +491,7 @@ export function registerStudioRoutes(router) {
   router.patch('/creator-tools/studio/references/:shortcode', asyncHandler(async (req, res) => {
     enabled(req)
     const patch = {}
-    if (req.body?.tags !== undefined) patch.tags = (Array.isArray(req.body.tags) ? req.body.tags : []).filter(t => TAGS.includes(t))
+    if (req.body?.tags !== undefined) patch.tags = (Array.isArray(req.body.tags) ? req.body.tags : []).filter(t => REF_TAGS.includes(t))
     if (req.body?.memo !== undefined) {
       if (typeof req.body.memo !== 'string' || req.body.memo.length > 2000) fail('INVALID_MEMO', '메모는 2,000자까지 쓸 수 있어요.')
       patch.memo = req.body.memo

@@ -10,7 +10,9 @@ const SLOT_HELP = { hook: '첫 3초 말 훅과 화면 훅을 가져와요', stru
 function SlotPicker({ slot, refs, formulas, library, onPick, onClose }) {
   const [tab, setTab] = useState('refs')
   const kind = slot === 'hook' ? 'hook' : slot === 'structure' ? 'structure' : slot
-  const tagged = refs.filter(r => r.tags.includes(slot)), others = refs.filter(r => !r.tags.includes(slot))
+  // The plan's 촬영/편집 step can lean on a reference marked for either its filming or its editing.
+  const marked = r => r.tags.includes(slot) || (slot === 'filming' && r.tags.includes('editing'))
+  const tagged = refs.filter(marked), others = refs.filter(r => !marked(r))
   const libItems = slot === 'hook' ? library?.hooks || [] : slot === 'structure' ? library?.structures || [] : []
   return <div className="st-modal" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
     <div className="st-modal-box">
@@ -20,7 +22,7 @@ function SlotPicker({ slot, refs, formulas, library, onPick, onClose }) {
         {refs.length === 0 && <div className="st-empty"><strong>아직 분석한 영상이 없어요</strong><span>영감 찾기에서 '분석하기'를 눌러 모아주세요.</span></div>}
         {[...tagged, ...others].map(r => <button type="button" key={r.id} className="st-option" onClick={() => onPick({ kind: 'reel', id: r.id, label: r.title || `@${r.username}`, thumbnailUrl: r.thumbnailUrl })} style={{ gridTemplateColumns: '56px 1fr', display: 'grid', alignItems: 'center', gap: 14 }}>
           {r.thumbnailUrl ? <img src={r.thumbnailUrl} alt="" style={{ width: 56, height: 84, objectFit: 'cover', borderRadius: 8, gridRow: 'span 2' }} /> : <span style={{ gridRow: 'span 2' }} />}
-          <strong>{r.title || `@${r.username}`}{r.tags.includes(slot) && <span className="st-pill" style={{ marginLeft: 8 }}>{SLOT_LABELS[slot]} 참고</span>}</strong>
+          <strong>{r.title || `@${r.username}`}{marked(r) && <span className="st-pill" style={{ marginLeft: 8 }}>{SLOT_LABELS[slot]} 참고</span>}</strong>
           <span className="st-why">{slot === 'hook' ? r.hookType : slot === 'structure' ? r.format : ''} {r.summary ? `· ${r.summary}` : ''}</span>
         </button>)}
       </div>}

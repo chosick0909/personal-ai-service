@@ -1,0 +1,112 @@
+<!doctype html>
+<!-- A working start, not a look.  Copy it to <job>/scene.html and make it this video's own: the fonts, colours, places, motions and
+     every layer below are yours to change or throw away.
+     What must stay: window.ready, window.draw(i), window.audit() - and the rule that everything the requester may change by hand
+     lives in edit.json, not in this file: the subtitle lines (cues), every other word on screen (texts), every graphic that can
+     be switched off (parts), the main colour and the subtitle's size and height.  This file reads them; it never repeats them. -->
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+/* Fonts the kit serves under /fonts/ (see backend/assets/fonts).  Load only what the look uses. */
+@font-face { font-family: P; src: url(/fonts/PretendardVariable.ttf); font-weight: 100 900; }
+@font-face { font-family: G; src: url(/fonts/GmarketSansBold.otf); }
+@font-face { font-family: B; src: url(/fonts/BlackHanSans-Regular.ttf); }
+@font-face { font-family: M; src: url(/fonts/NanumMyeongjo-ExtraBold.ttf); }
+@font-face { font-family: S; src: url(/fonts/InstrumentSerif-Regular.ttf); }
+@font-face { font-family: E; src: url(/fonts/HookEmoji.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; font-synthesis: none; }   /* no faked bold: it smears small letters */
+:root { --main: #FFE14D; }                                                 /* set from edit.json's colour at start */
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: P, E, sans-serif; }
+/* #pic holds everything that moves with the camera: the frame, what sits behind the person, the person. */
+#pic, #v, #behind, #cut { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; display: block; transform-origin: 0 0; }
+#front { position: absolute; inset: 0; }
+#sub { position: absolute; left: 60px; width: 960px; top: 1290px; text-align: center; font-weight: 800; font-size: 68px; line-height: 1.25; color: #fff; white-space: nowrap;
+  text-shadow: 0 4px 18px rgba(0,0,0,.55), 0 0 2px rgba(0,0,0,.6); }
+#sub b { font-weight: 800; color: var(--main); }
+</style></head>
+<body>
+<div id="stage">
+  <div id="pic">
+    <img id="v" alt="">
+    <div id="behind"></div>                                   <!-- things here show behind the person (needs the matte: USE_MATTE) -->
+    <canvas id="cut" width="1080" height="1920"></canvas>     <!-- the person alone, painted over #behind -->
+  </div>
+  <div id="front"></div>                                      <!-- titles, cards, labels: in front of everything -->
+  <div id="sub"></div>
+</div>
+
+<script>
+const FPS = 30, $ = id => document.getElementById(id)
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+const pr = (t, s, d) => clamp((t - s) / d)                                   // 0..1 progress of a motion that starts at s and lasts d
+const io = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2      // ease in-out
+const eo = x => 1 - Math.pow(1 - x, 3)                                        // ease out
+const back = x => { const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2) }   // overshoot, for a pop
+const lerp = (a, b, p) => a + (b - a) * p
+let CLIPS = [], TOTAL = 0
+// A second on the original becomes a second on the finished video.  Write every timing in the original's seconds (what asr/segs.json
+// gives) and pass it through T(): the timings then stay right when the cut changes.
+const T = s => { for (const c of CLIPS) if (s >= c.a - 0.02 && s <= c.b + 0.02) return c.at + (s - c.a); let best = CLIPS[0]; for (const c of CLIPS) if (c.a <= s) best = c; return best.at + Math.min(Math.max(0, s - best.a), best.b - best.a) }
+
+const USE_MATTE = false        // true once kit/matte.mjs has written mask/ for the frames that need it
+
+// ---- edit.json: what the requester may change by hand after the edit is made ----
+// { "color": "#RRGGBB",                         the main colour (given by the requester, or chosen for this video)
+//   "subtitle": { "scale": 1, "y": 1290 },      size multiplier and the height of the line's top, in stage pixels
+//   "cues":  [{ "id": "c01", "s": 1.07, "e": 2.2, "text": "여러분 [인스타그램]" }],   s, e = the original's seconds; [word] = strong
+//   "texts": [{ "id": "title", "label": "제목", "text": "...", "max": 16 }],          every other word on screen; max = letters that fit
+//   "parts": [{ "id": "card1", "label": "숫자 카드", "on": true, "s": 27.2 }],         each graphic; s = the original second it hangs on
+//   "cover": 1.25 }                             the original second of the picture to use as the cover
+let EDIT = { color: '#FFE14D', subtitle: { scale: 1, y: 1290 }, cues: [], texts: [], parts: [] }
+const kept = s => CLIPS.some(c => s >= c.a - .02 && s <= c.b + .02)                       // is this second of the original still in the video?
+const words = id => (EDIT.texts.find(x => x.id === id) || {}).text || ''                  // the words of a text, as they stand now
+const on = id => { const p = EDIT.parts.find(x => x.id === id); return !!p && p.on !== false && (p.s == null || kept(p.s)) }   // draw this graphic?
+const SUBS = []                // [from, to, html, id] on the finished video
+const lineHtml = text => text.replace(/[<>&]/g, '').replace(/\[([^\]]+)\]/g, '<b>$1</b>')
+
+function setup([data, edit]) {
+  CLIPS = data.clips; TOTAL = data.frames; EDIT = { ...EDIT, ...edit, subtitle: { ...EDIT.subtitle, ...(edit.subtitle || {}) } }
+  document.documentElement.style.setProperty('--main', EDIT.color)
+  const sub = $('sub'); sub.style.top = EDIT.subtitle.y + 'px'; sub.style.fontSize = 68 * EDIT.subtitle.scale + 'px'
+  // A line whose words were cut out goes with them; a line never outlasts the next one; the first line is there on the first frame.
+  const live = EDIT.cues.filter(c => c.text.trim() && kept(c.s)).sort((a, b) => a.s - b.s)
+  live.forEach((c, i) => { const from = T(c.s), to = Math.min(T(c.e ?? c.s + 1.5), i + 1 < live.length ? Math.max(from + .1, T(live[i + 1].s)) : 1e9); SUBS.push([from < .25 ? 0 : from, to, lineHtml(c.text), c.id]) })
+  // Put the words of every text in its place here, e.g.  $('title').textContent = words('title')
+}
+
+const load = url => new Promise(done => { const im = new Image(); im.onload = () => done(im); im.onerror = () => done(null); im.src = url })
+const ctx = $('cut').getContext('2d')
+
+function draw(i) {
+  const t = i / FPS
+  let k = 0; for (let n = 0; n < CLIPS.length; n++) if (t >= CLIPS[n].at - 1e-6) k = n      // which clip this frame is in (a cut happens where k changes)
+
+  // ---- camera: one transform moves the frame, what is behind the person, and the person together ----
+  const zoom = 1                                                               // e.g. alternate a little by clip so a cut on the same shot reads as a change of shot
+  const cx = 540, cy = 700                                                     // the point that stays put while zooming (the face, usually)
+  $('pic').style.transform = `translate(${cx * (1 - zoom)}px, ${cy * (1 - zoom)}px) scale(${zoom})`
+
+  // ---- subtitle ----
+  { const sub = $('sub'); let ci = -1; SUBS.forEach((c, n) => { if (t >= c[0] && t < c[1]) ci = n })
+    if (ci < 0) { sub.innerHTML = ''; sub.dataset.ci = '' }
+    else { const cue = SUBS[ci]; if (sub.dataset.ci !== String(ci)) { sub.innerHTML = cue[2]; sub.dataset.ci = String(ci) }
+      const p = eo(pr(t, cue[0], .16)); sub.style.opacity = p; sub.style.transform = `translateY(${(1 - p) * 14}px)` } }
+
+  // ---- the frame itself: frames are numbered along the finished video, 1-based ----
+  const name = 'f' + String(Math.min(TOTAL, i + 1)).padStart(5, '0'), v = $('v')
+  v.src = `/src/${name}.jpg`
+  const jobs = [v.decode().catch(() => {})]
+  if (USE_MATTE) jobs.push(Promise.all([load(`/src/${name}.jpg`), load(`/mask/${name}.png`)]).then(([frame, matte]) => {
+    ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, 1080, 1920)
+    if (frame && matte) { ctx.drawImage(frame, 0, 0, 1080, 1920); ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(matte, 0, 0, 1080, 1920) } }))
+  return Promise.all(jobs)
+}
+window.draw = draw
+// For checking without looking: every subtitle's text, how long it stays, and how wide it is drawn (the stage is 1080 wide).
+window.audit = () => SUBS.map(c => { const el = $('sub'); el.style.opacity = 1; el.innerHTML = `<span>${c[2]}</span>`; const w = Math.round(el.firstChild.getBoundingClientRect().width); el.innerHTML = ''; el.dataset.ci = ''
+  return { id: c[3], text: c[2].replace(/<[^>]+>/g, ''), seconds: +(Math.min(c[1], TOTAL / FPS) - c[0]).toFixed(2), width: w } })
+// The fonts are loaded before setup measures any text (a width measured in a fallback font would be wrong for every frame).
+const fontsIn = () => Promise.all([...document.fonts].map(f => f.load().catch(() => {})))
+window.ready = Promise.all([fetch('/clips.json').then(r => r.json()), fetch('/edit.json').then(r => r.json()), fontsIn()]).then(setup)
+</script>
+</body></html>

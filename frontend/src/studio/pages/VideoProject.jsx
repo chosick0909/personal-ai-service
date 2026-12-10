@@ -17,6 +17,7 @@ import { studio } from '../api'
 const FramePanel = lazy(() => import('./EditFrames'))
 const FrameCanvas = lazy(() => import('./EditFrames').then(m => ({ default: m.FrameCanvas })))
 const AssistantPanel = lazy(() => import('./EditAssistant'))
+const EditDesk = lazy(() => import('./EditDesk'))
 const AREA = { hook: '첫 3초', flow: '흐름', subtitles: '자막 읽기', information: '정보 전달', cta: '마무리' }
 const STEPS = [['feedback', '훅ai 피드백', Sparkles], ['cut', '문장 빼기', Scissors], ['subtitles', '자막', Captions], ['export', '영상 받기', Download]]
 const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8]
@@ -118,13 +119,18 @@ export default function VideoProject({ job }) {
   const feedback = job.result?.feedback || null
   const [media, setMedia] = useState(null)
   const [error, setError] = useState('')
+  // 통째로 맡기기 on the Mac has its own screen (the finished video and what a hand may change); a video already handed over opens there.
+  const canDesk = Boolean(features?.macEdit)
+  const [desk, setDesk] = useState(false)
   useEffect(() => { studio.media(projectId).then(setMedia).catch(e => setError(e.message)) }, [projectId])
+  useEffect(() => { if (canDesk) studio.desk(projectId).then(s => { if (s.messages.length) setDesk(true) }).catch(() => {}) }, [canDesk, projectId])
   if (error) return <div className="st-error" role="alert">{error}</div>
   if (!media) return <p className="st-muted">영상을 불러오는 중…</p>
-  return <Editor key={media.id} media={media} setMedia={setMedia} feedback={feedback} plan={job.plan} go={go} toast={toast} canFrames={Boolean(features?.editFrames)} />
+  if (desk && canDesk) return <Suspense fallback={<p className="st-muted">불러오는 중…</p>}><EditDesk media={media} title={job.plan?.title} toast={toast} onBack={() => setDesk(false)} /></Suspense>
+  return <Editor key={media.id} media={media} setMedia={setMedia} feedback={feedback} plan={job.plan} go={go} toast={toast} canFrames={Boolean(features?.editFrames)} onDesk={canDesk ? () => setDesk(true) : null} />
 }
 
-function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
+function Editor({ media, setMedia, feedback, plan, go, toast, canFrames, onDesk }) {
   const cuts = useMemo(() => media.manifest.cuts || [], [media.manifest.cuts])
   const words = useMemo(() => media.manifest.words || [], [media.manifest.words])
   const [history, dispatch] = useReducer(editHistory, media, m => ({ past: [], present: initialDraft(m), future: [] }))
@@ -562,7 +568,7 @@ function Editor({ media, setMedia, feedback, plan, go, toast, canFrames }) {
           </div>
           <p className="st-muted st-small">아래 타임라인에서 조각 양 끝의 손잡이를 끌어도 길이를 바꿀 수 있어요.</p>
         </article>}
-        {canFrames && <button type="button" className="st-ve-hand" aria-pressed={step === 'assistant'} onClick={() => setStep('assistant')}><Wand2 size={22} /><span><b>훅ai에게 통째로 맡기기</b><small>컷·편집 틀·제목·자막 강조·마무리까지 한 번에. 고칠 곳은 말로 알려 주세요.</small></span></button>}
+        {(canFrames || onDesk) && <button type="button" className="st-ve-hand" aria-pressed={step === 'assistant'} onClick={() => onDesk ? onDesk() : setStep('assistant')}><Wand2 size={22} /><span><b>훅ai에게 통째로 맡기기</b><small>컷·편집 틀·제목·자막 강조·마무리까지 한 번에. 고칠 곳은 말로 알려 주세요.</small></span></button>}
         <div className="st-ve-steps" role="tablist">{STEPS.map(([id, label, icon], i) => { const Icon = icon; return <button type="button" role="tab" key={id} aria-selected={step === id} onClick={() => setStep(id)}><b>{i + 1}</b><Icon size={17} />{label}</button> })}</div>
 
         {step === 'assistant' && canFrames && <Suspense fallback={<p className="st-muted">불러오는 중…</p>}><AssistantPanel media={media} toast={toast} onBusy={setLocked} onEdited={takeAssistantEdit} onExport={() => setStep('export')}
