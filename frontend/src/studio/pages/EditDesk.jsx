@@ -411,7 +411,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
         </div>}
 
         {result && tab === 'versions' && <div className="st-stack" style={{ gap: 8 }}>
-          <p className="st-muted st-small">만들 때마다 편집본이 하나씩 남아요. 마지막으로 고친 뒤 하루 동안 되돌릴 수 있어요.</p>
+          <p className="st-muted st-small">만들 때마다 편집본이 하나씩 남아요. 마지막으로 고친 뒤 48시간 동안 되돌릴 수 있어요.</p>
           {[...result.versions].reverse().map(v => <div key={v.n} className="st-ed-part"><span className="st-pill st-pill-gray"><History size={13} />{v.n}차</span><span>{whyOf(v.why)}{v.at && !Number.isNaN(Date.parse(v.at)) ? ` · ${new Date(v.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</span>
             {v.n === result.n ? <span className="st-pill st-pill-green">지금</span> : <button type="button" className="st-btn st-btn-sm" disabled={sending || active} onClick={() => back(v.n)}>이 편집본으로 되돌리기</button>}</div>)}
         </div>}
