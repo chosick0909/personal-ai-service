@@ -7,6 +7,7 @@ import { isCarousel } from '../success-reels.js'
 import { fieldKnowledge } from './knowledge.js'
 import { ungroundedQuotes, registerFormat, ASK_RULE, NO_QUESTIONS, parseAsks, correctionsContext, correctionsOf } from './engine.js'
 import { CAROUSEL_TEMPLATES, CAROUSEL_TEMPLATE_IDS, carouselTemplate, MAX_CAROUSEL_SLIDES, COVER_KICKER_LIMIT, COVER_TITLE_LIMIT, slideOverflows, slideLength, longLines } from '../../../../shared/carousel-templates.mjs'
+import { planWait } from './plan-desk.js'
 
 // 캐러셀 만들기: a plan (studio_sessions) whose format is 'carousel'. It shares the reel plan's topic conversation,
 // questions, research and stage jobs (engine.js) and brings what differs: the stages after the topic — the cover title,
@@ -227,7 +228,7 @@ export function paletteFrom(colors) {
 // The cover and the body are where facts go in, so they are the stages that may ask first (once per plan, as in a
 // reel plan); the split into slides and the caption only reshape what is already written.
 export async function generateCarouselStage(deps, row, stage, { note = '', asking = false } = {}) {
-  const providers = deps.makeProviders(AbortSignal.timeout(600000))
+  const providers = deps.makeProviders(planWait(row.user_id, 600000), row.user_id)
   const resolved = await resolveCarouselSources(deps.db, row.user_id, row.sources)
   const plan = await companionPlan(deps.db, row)
   row = withPlan(row, plan)
@@ -357,7 +358,7 @@ function normalizeProposal(stage, p) {
 export const chatStage = (row, text) => row.stage !== 'done' ? row.stage : /캡션|해시태그/.test(text) ? 'caption' : /표지|제목/.test(text) ? 'cover' : 'slides'
 export async function carouselChat(deps, row, messages, text) {
   const resolved = await resolveCarouselSources(deps.db, row.user_id, row.sources).catch(() => ({}))
-  const providers = deps.makeProviders(AbortSignal.timeout(480000))
+  const providers = deps.makeProviders(planWait(row.user_id, 480000), row.user_id)
   const stage = chatStage(row, text)
   const template = row.slides?.template ? carouselTemplate(row.design?.template || row.slides.template) : null
   const plan = await companionPlan(deps.db, row)

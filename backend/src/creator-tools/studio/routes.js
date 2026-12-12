@@ -11,7 +11,7 @@ import { fail, stableHash, uuid } from '../domain.js'
 import { database, query, ownedMedia } from '../store.js'
 import { redisConnection } from '../queue.js'
 import { createProviders } from '../providers.js'
-import { studio2Enabled, canRecommend, carouselMakerEnabled } from './access.js'
+import { studio2Enabled, canRecommend, carouselMakerEnabled, macPlanEnabled } from './access.js'
 import { reelScopeFor } from '../access.js'
 import { STAGE_OPENERS, HOOKAI_SYSTEM } from './persona.js'
 import { planContextFor } from './plan-context.js'
@@ -35,12 +35,16 @@ import { registerCarouselRoutes } from './carousel-routes.js'
 import { registerEditFrameRoutes } from './edit-frames.js'
 import { registerEditAgentRoutes } from './edit-agent.js'
 import { registerEditDeskRoutes } from './edit-desk.js'
+import { planProviders, plannersOnline } from './plan-desk.js'
 import { normalizeCarouselSources, applyCarouselPatch, applyCarouselProposal, companionPlan } from './carousel.js'
 import { designImages } from './carousel-images.js'
 
 let redis
 const sharedRedis = () => { if (!redis) { redis = new Redis({ ...redisConnection(), maxRetriesPerRequest: 1 }); redis.on('error', () => {}) } return redis }
-const deps = () => ({ db: database(), redis: sharedRedis(), makeProviders: signal => createProviders({ db: database(), redis: sharedRedis(), job: { id: null, user_id: null }, signal }) })
+// userId: whose plan the call is for.  An account whose plans are written on a Mac gets its planning calls sent there
+// (plan-desk.js).  The two short reads a request waits on (the first note, an answer to 훅ai's question) are made
+// without it, so the screen's own request limit is never at the mercy of a Mac.
+const deps = () => ({ db: database(), redis: sharedRedis(), makeProviders: (signal, userId = null) => planProviders(createProviders({ db: database(), redis: sharedRedis(), job: { id: null, user_id: null }, signal }), { redis: sharedRedis(), db: database(), userId, signal }) })
 const TAGS = ['hook', 'structure', 'filming', 'caption']
 // 내 레퍼런스 marks what was good about a reference; filming (how it was shot) and editing are marked apart.  Formula kinds stay TAGS.
 const REF_TAGS = [...TAGS, 'editing']
@@ -120,6 +124,14 @@ export function registerStudioRoutes(router) {
   registerEditFrameRoutes(router, deps)
   registerEditAgentRoutes(router, deps)
   registerEditDeskRoutes(router, deps)
+  // 기획 on the Mac, for the accounts it is tried on: is a Mac taking plans now, and over the last day how many of
+  // 훅ai's planning calls a Mac wrote and how many went on to the API after a Mac could not.
+  router.get('/creator-tools/studio/plan-desk', asyncHandler(async (req, res) => {
+    if (!macPlanEnabled(req.auth.userId)) fail('FEATURE_DISABLED', '아직 공개되지 않은 기능입니다.', 404)
+    const d = deps(), since = new Date(Date.now() - 86400000).toISOString()
+    const counted = success => d.db.from('creator_provider_events').select('id', { count: 'exact', head: true }).eq('provider', 'mac').eq('success', success).gte('created_at', since).then(r => r.count || 0, () => 0)
+    res.set('Cache-Control', 'private, no-store').json({ online: await plannersOnline(d.redis), written: await counted(true), passed: await counted(false) })
+  }))
   const enabled = req => { if (!studio2Enabled(req.auth.userId)) fail('FEATURE_DISABLED', '아직 공개되지 않은 기능입니다.', 404) }
   const owned = async (req, select = '*') => {
     const row = await query(database().from('studio_sessions').select(select).eq('id', uuid(req.params.id)).eq('user_id', req.auth.userId).maybeSingle())

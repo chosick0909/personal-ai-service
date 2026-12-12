@@ -66,6 +66,7 @@ export const studio = {
   deskShot: (id, data) => creatorRequest(`/creator-tools/studio/media/${id}/desk/shots`, { method: 'POST', body: { data } }),
   deskShotData: (id, shot) => creatorRequest(`/creator-tools/studio/media/${id}/desk/shots/${shot}`),
   deskBack: (id, n) => creatorRequest(`/creator-tools/studio/media/${id}/desk/back`, { method: 'POST', body: { n } }),
+  planDesk: () => creatorRequest('/creator-tools/studio/plan-desk'),
   deskWorkers: () => creatorRequest('/creator-tools/studio/edit-desk/workers'),
   deskAddWorker: name => creatorRequest('/creator-tools/studio/edit-desk/workers', { method: 'POST', body: { name } }),
   deskRemoveWorker: name => creatorRequest(`/creator-tools/studio/edit-desk/workers/${encodeURIComponent(name)}`, { method: 'DELETE' }),

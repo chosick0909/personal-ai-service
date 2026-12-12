@@ -415,8 +415,23 @@ function AskCard({ ask, onAnswer, busy }) {
 }
 
 // ---------- wizard ----------
+// 기획 on the Mac (the accounts it is tried on): who writes this plan right now, a Mac or the API, and how the last day went.
+function PlanDeskNote() {
+  const [state, setState] = useState(null)
+  useEffect(() => {
+    let on = true
+    const read = () => studio.planDesk().then(d => { if (on) setState(d) }).catch(() => {})
+    read(); const timer = setInterval(read, 30000)
+    return () => { on = false; clearInterval(timer) }
+  }, [])
+  if (!state) return null
+  // Short on the page (the row is narrow on a phone); the last day's count shows on hover.
+  return <span className={`st-pill ${state.online > 0 ? 'st-pill-green' : 'st-pill-gray'}`} style={{ whiteSpace: 'nowrap' }}
+    title={`지난 24시간: 맥이 쓴 호출 ${state.written}번, 맥이 못 써서 API로 넘어간 호출 ${state.passed}번`}>{state.online > 0 ? `맥에서 기획 · ${state.online}대 켜짐` : 'API로 기획 · 맥 꺼짐'}</span>
+}
+
 export default function PlanWizard({ sessionId }) {
-  const { go, toast } = useStudio()
+  const { go, toast, features } = useStudio()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [chatBusy, setChatBusy] = useState(false)
@@ -452,7 +467,8 @@ export default function PlanWizard({ sessionId }) {
       const r = await studio.chat(sessionId, text)
       setData(d => ({ ...d, messages: mergeMessages(d.messages, r.messages) })); setPending(null)
       if (!r.pending) { load(); return true }
-      const mine = r.messages[0].id, until = Date.now() + 8 * 60000
+      // (An account whose plans a Mac writes waits longer: the Mac drafts, reads its draft and rewrites before it answers.)
+      const mine = r.messages[0].id, until = Date.now() + (features?.macPlan ? 25 : 8) * 60000
       for (;;) {
         await new Promise(resolve => setTimeout(resolve, 2000))
         const d = await studio.session(sessionId).catch(() => null)
@@ -520,6 +536,7 @@ export default function PlanWizard({ sessionId }) {
               {sameKind.map(s => <a role="menuitem" key={s.id} href={carousel ? `/studio?p=carousel&id=${s.id}` : `/studio?p=plan&session=${s.id}`} target="_blank" rel="noreferrer">{s.title || (carousel ? '제목 없는 캐러셀' : '제목 없는 기획안')}{s.jobStatus === 'running' ? <em> · 만드는 중</em> : null}</a>)}
             </div>
           </details>
+          {features?.macPlan && <PlanDeskNote />}
         </div>
         {hasTopic && !topicStale && <strong className="st-muted st-wizard-title" style={{ fontSize: 15 }}>{session.topic.title}</strong>}
         <button type="button" className="st-btn st-btn-ghost st-chat-toggle" onClick={() => setChatOpen(o => !o)}><MessageSquareText size={18} />훅ai</button>

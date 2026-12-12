@@ -10,11 +10,17 @@
 // EDIT_KEEP_HOURS   working files are cleared this long after a video was last touched (default 24)
 // EDIT_CLAUDE       the claude program (default: claude on PATH)       EDIT_CLAUDE_ARGS   more arguments for it (JSON array)
 // HOOKAI_DESK_URL   default https://api.hookai.kr/api/creator-desk     EDIT_JOBS          where working folders go (default ./jobs)
+//
+// 기획 (backend: creator-tools/studio/plan-desk.js): what 훅ai writes while planning comes here too, one request at a
+// time - the instructions, the input and the shape of the answer - and Claude Code answers with no tools at all.
+// PLAN_SLOTS        how many planning requests are written at once (default 6; 0 = this Mac does not write plans)
+// PLAN_MODEL        the model for plans (default fable; if this sign-in cannot use it, the sign-in's own default is used)
+// PLAN_EFFORT       how hard it thinks (default: what 훅ai asks for each request - high for quick reads, xhigh for writing)
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, chmodSync, utimesSync, renameSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { cpus, totalmem, homedir } from 'node:os'
+import { cpus, totalmem, homedir, tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
@@ -27,6 +33,8 @@ const SLOTS = Math.max(1, Number(process.env.EDIT_SLOTS) || Math.min(Math.floor(
 const KEEP_MS = (Number(process.env.EDIT_KEEP_HOURS) || 24) * 3600000
 const CLAUDE = process.env.EDIT_CLAUDE || 'claude'
 const EDIT_MINUTES = 60
+const PLAN_SLOTS = process.env.PLAN_SLOTS === undefined ? 6 : Math.max(0, Number(process.env.PLAN_SLOTS) || 0)
+const PLAN_MINUTES = 18
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HEAVY = new Set(['make', 'revise'])
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
@@ -85,6 +93,68 @@ function editor(kind, dir) {
 // What the student sees while waiting, read from what is in the folder so far.
 const stepOf = dir => !existsSync(join(dir, 'asr', 'segs.json')) ? '영상을 듣는 중' : !existsSync(join(dir, 'plan.md')) ? '어떻게 편집할지 정하는 중'
   : !existsSync(join(dir, 'scene.html')) ? '남길 말을 고르는 중' : !existsSync(join(dir, 'out', 'final.mp4')) ? '화면을 만드는 중' : '완성본을 처음부터 끝까지 보는 중'
+
+// ---------- the planner ----------
+// One planning request: Claude Code with no tools (it reads and answers, nothing else), the system text 훅ai sent, the
+// input on standard input, and the answer held to the JSON schema.  What the request says is material for a plan.
+// It runs in an empty folder and leaves this Mac's own Claude settings, notes, skills and connected servers out, so
+// every Mac writes from the same instructions and nothing of this Mac's owner reaches a plan.
+let planModel = process.env.PLAN_MODEL === undefined ? 'fable' : process.env.PLAN_MODEL.trim()
+function ask(args, input, dir) {
+  return new Promise((done, fail) => {
+    const child = spawn(CLAUDE, args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', err = ''
+    child.stdout.on('data', d => { if (out.length < 2e7) out += d }); child.stderr.on('data', d => { err = (err + d).slice(-1000) })
+    const timer = setTimeout(() => child.kill('SIGKILL'), PLAN_MINUTES * 60000)
+    child.on('error', e => { clearTimeout(timer); fail(e) })
+    child.on('close', code => { clearTimeout(timer); out.trim() ? done(out) : fail(new Error(`claude exit ${code}: ${err.slice(-300)}`)) })
+    child.stdin.on('error', () => {}); child.stdin.end(input)
+  })
+}
+// The answer: the object held to the schema when the program gives one, otherwise the text read as JSON.
+function answerOf(raw) {
+  const said = JSON.parse(raw.trim().split('\n').filter(Boolean).at(-1))
+  if (said.is_error) throw Object.assign(new Error(String(said.result || 'claude error').slice(0, 300)), { claude: true })
+  const model = Object.entries(said.modelUsage || {}).sort((a, b) => (b[1]?.outputTokens || 0) - (a[1]?.outputTokens || 0))[0]?.[0] || ''
+  if (said.structured_output && typeof said.structured_output === 'object') return { result: said.structured_output, model }
+  const body = String(said.result || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  return { result: JSON.parse(body.slice(body.indexOf('{'), body.lastIndexOf('}') + 1)), model }
+}
+async function think(job) {
+  const dir = join(tmpdir(), 'hookai-plan', job.id); mkdirSync(dir, { recursive: true })
+  try {
+    writeFileSync(join(dir, 'system.txt'), job.system)
+    const extra = process.env.PLAN_CLAUDE_ARGS ? JSON.parse(process.env.PLAN_CLAUDE_ARGS) : []
+    const args = model => ['-p', '--system-prompt-file', join(dir, 'system.txt'), '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--setting-sources', 'project',
+      '--json-schema', JSON.stringify(job.schema), '--output-format', 'json', '--no-session-persistence',
+      '--effort', process.env.PLAN_EFFORT || job.effort || 'high', ...(model ? ['--model', model] : []), ...extra]
+    const input = JSON.stringify(job.input)
+    try { return answerOf(await ask(args(planModel), input, dir)) }
+    catch (e) {
+      // A model this sign-in cannot use: from here on the sign-in's own default writes the plans.
+      if (!(planModel && e.claude && /model/i.test(e.message))) throw e
+      log('plan', `모델 ${planModel} 을(를) 쓸 수 없어 기본 모델로 바꿉니다`); planModel = ''
+      return answerOf(await ask(args(''), input, dir))
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+let planning = 0
+async function planLane() {
+  while (!stopping) {
+    try {
+      const { job } = await api('/think/claim', {})
+      if (!job || !UUID.test(job.id)) continue
+      const started = Date.now(); planning += 1
+      try {
+        const { result, model } = await think(job)
+        await api(`/think/${job.id}/done`, { result, model }, 30000)
+        log('plan', job.operation, 'done', Math.round((Date.now() - started) / 1000) + 's', model)
+      } catch (e) {
+        log('plan', job.operation, 'failed', String(e.message).slice(0, 200))
+        await api(`/think/${job.id}/fail`, { error: String(e.message).slice(0, 300) }, 20000).catch(() => {})
+      } finally { planning -= 1 }
+    } catch (e) { await new Promise(done => setTimeout(done, e.status === 401 ? 60000 : 10000)) }
+  }
+}
 
 // ---------- one job ----------
 const working = new Map()   // media id -> kind
@@ -170,15 +240,16 @@ function clear() {
 // The kit and the guide are the same for every video: the editor reads them, it does not rewrite them.
 for (const f of ['GUIDE.md', 'KNOWHOW.md', ...readdirSync(join(root, 'kit')).filter(n => /\.(mjs|html|swift)$/.test(n)).map(n => join('kit', n))]) try { chmodSync(join(root, f), 0o444) } catch {}
 mkdirSync(JOBS, { recursive: true })
-log(`편집 ${SLOTS}편 동시 · 작업 파일 ${KEEP_MS / 3600000}시간 보관 · ${BASE.replace(/^https?:\/\//, '')}`)
+log(`편집 ${SLOTS}편 동시 · 기획 ${PLAN_SLOTS}건 동시 · 작업 파일 ${KEEP_MS / 3600000}시간 보관 · ${BASE.replace(/^https?:\/\//, '')}`)
 let cleared = 0, stopping = false
+for (let i = 0; i < PLAN_SLOTS; i++) void planLane()
 process.on('SIGINT', () => { stopping = true; log('하던 일을 마치고 멈춥니다') }); process.on('SIGTERM', () => { stopping = true })
-while (!stopping || working.size) {
+while (!stopping || working.size || planning) {
   if (Date.now() - cleared > 3600000) { cleared = Date.now(); clear() }
   if (stopping) { await new Promise(done => setTimeout(done, 2000)); continue }
   const heavy = [...working.values()].filter(k => HEAVY.has(k)).length
   try {
-    const { job } = await api('/claim', { free: heavy < SLOTS ? 1 : 0 })
+    const { job } = await api('/claim', { free: heavy < SLOTS ? 1 : 0, plans: PLAN_SLOTS > 0 })
     if (job && UUID.test(job.id)) { working.set(job.id, job.kind); log(job.kind, job.id.slice(0, 8), 'start'); void handle(job) }
   } catch (e) {
     log('연결 실패', e.status === 401 ? '(연결 코드가 맞지 않습니다: node worker.mjs connect)' : String(e.message).slice(0, 120))

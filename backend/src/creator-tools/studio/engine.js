@@ -11,6 +11,7 @@ import { fieldKnowledge } from './knowledge.js'
 import { libraryEntry, coverKnowledge, provenFormulas } from './formula-study.js'
 import { prepareTopic, researchFresh } from './research.js'
 import { STORY_TEMPLATES } from './story-templates.js'
+import { planWait } from './plan-desk.js'
 
 const str = { type: 'string' }
 const num = { type: 'number' }
@@ -167,14 +168,14 @@ export async function trendingFor(db, category, { media = 'reel', scope = null }
 
 export async function openerMessage(deps, session) {
   // With something written already, 훅ai looks it up first, so its first question and suggested answers use the research.
-  if (String(session.brief || '').trim().length >= 4 && !researchFresh(session)) session = await prepareTopic(deps, session, deps.makeProviders(AbortSignal.timeout(180000)), { research: true, category: false })
+  if (String(session.brief || '').trim().length >= 4 && !researchFresh(session)) session = await prepareTopic(deps, session, deps.makeProviders(planWait(session.user_id, 180000), session.user_id), { research: true, category: false })
   const f = formatOf(session)
   const resolved = await sourcesOf(deps, session)
   if (!Object.keys(resolved).length && !session.topic?.research) {
     return f?.hello || { content: '어떤 릴스를 만들어볼까요? 담고 싶은 내용을 편하게 적어주세요. 막막하면 "주제 제안해줘"를 눌러보세요.',
       meta: { chips: ['주제 제안해줘', '내 경험을 이야기하고 싶어요', '제품을 소개하고 싶어요'] } }
   }
-  const providers = deps.makeProviders(new AbortController().signal)
+  const providers = deps.makeProviders(new AbortController().signal, session.user_id)
   const raw = await providersJson(providers, 'studio-topic', f ? topicPromptFor(f.what) : topicPrompt, { ...contextOf(session, resolved, await knowledgeFor(deps.db, session)),
     event: '세션 시작. 레퍼런스 포맷을 한 문장으로 짚고 첫 질문을 하세요.' }, topicSchema, null, f?.system)
   return normalizeTopicReply(raw)
@@ -197,10 +198,10 @@ export function normalizeTopicReply(raw) {
 export async function chat(deps, session, messages, text) {
   const f = formatOf(session)
   const resolved = await sourcesOf(deps, session)
-  const providers = deps.makeProviders(AbortSignal.timeout(480000))
+  const providers = deps.makeProviders(planWait(session.user_id, 480000), session.user_id)
   const recent = messages.slice(-12).map(m => ({ who: m.role === 'user' ? '수강생' : '훅ai', text: m.content }))
   if (session.stage === 'topic') {
-    if (String(session.brief || '').trim().length >= 4 && !researchFresh(session)) session = await prepareTopic(deps, session, deps.makeProviders(AbortSignal.timeout(180000)), { research: true, category: false })
+    if (String(session.brief || '').trim().length >= 4 && !researchFresh(session)) session = await prepareTopic(deps, session, deps.makeProviders(planWait(session.user_id, 180000), session.user_id), { research: true, category: false })
     const style = await query(deps.db.from('studio_topics').select('topic,category').eq('user_id', session.user_id).order('created_at', { ascending: false }).limit(8))
     const trending = wantsTopicIdeas(text) || !Object.keys(resolved).length ? await trendingFor(deps.db, session.topic?.category, { media: f?.media || 'reel', scope: await reelScopeFor(deps.db, session.user_id) }) : []
     const directive = topicDirective(messages.filter(m => m.role === 'user').length, text)
@@ -450,12 +451,12 @@ export const mayAsk = session => !(session.topic?.askedStages?.length > 0) && !s
 export const parseAsks = value => (Array.isArray(value?.questions) ? value.questions : []).map(q => ({ key: clean(q.key, 40) || 'info', question: clean(q.question, 300), chips: [...new Set([...chipList(q.chips, 3), '알아서 해주세요'])] })).filter(q => q.question).slice(0, 2)
 export async function generateStage(deps, session, stage) {
   // The first draft of a plan waits for its field and web research; later stages reuse what is saved.
-  if (stage !== 'topic' && session.topic?.title && (!researchFresh(session) || !session.topic.categoryChecked)) session = await prepareTopic(deps, session, deps.makeProviders(AbortSignal.timeout(180000)))
+  if (stage !== 'topic' && session.topic?.title && (!researchFresh(session) || !session.topic.categoryChecked)) session = await prepareTopic(deps, session, deps.makeProviders(planWait(session.user_id, 180000), session.user_id))
   const format = formatOf(session)
   if (format) return format.generate(deps, session, stage, { asking: mayAsk(session) })
   const resolved = stage === 'thumbnail' ? {} : await resolveSources(deps.db, session.user_id, session.sources)
   // A script from a reference reel takes several calls (A, its checks and rewrites, alongside B and C).
-  const providers = deps.makeProviders(AbortSignal.timeout(600000))
+  const providers = deps.makeProviders(planWait(session.user_id, 600000), session.user_id)
   // The script writes its own first line, so a first line from an earlier draft is not handed back to it.
   const knowledge = { ...(await knowledgeFor(deps.db, session)), ...(stage === 'script' ? { hook: null } : {}) }
   // The 공식 사전 is the same for every student, so it travels apart from the plan's own context (see providers.json).

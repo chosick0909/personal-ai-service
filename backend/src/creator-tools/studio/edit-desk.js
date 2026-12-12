@@ -9,6 +9,7 @@ import { reelMedia } from '../success-reel-analysis.js'
 import { LOOKUP_PRIORITY } from '../instagram-lookup.js'
 import { createProviders } from '../providers.js'
 import { macEditEnabled, canRecommend } from './access.js'
+import { registerThinkRoutes, markPlanner } from './plan-desk.js'
 
 // 통째로 맡기기 on the Mac: the edit is made by Claude Code signed in with a subscription on a Mac ("the desk"), not by an
 // API call here.  This server only keeps the line of work and the talk.  A student hands a video over (words, a main
@@ -232,6 +233,8 @@ export function createEditDeskWorkerRouter({ sleep = ms => new Promise(done => s
     await shared().set(seenKey(req.worker), String(Date.now()), 'EX', 90)
     next()
   }))
+  // 기획 on the Mac shares the Macs and their codes (plan-desk.js).
+  registerThinkRoutes(router, { shared, sleep })
   // The job in hand, checked on every report: a Mac may only report the run it claimed.
   const mine = async req => {
     const r = shared(), id = uuid(req.params.id), s = await load(r, id)
@@ -242,6 +245,7 @@ export function createEditDeskWorkerRouter({ sleep = ms => new Promise(done => s
   // Asks for work.  free = how many more new edits this Mac can take; changes by hand for its own videos always come first.
   router.post('/claim', asyncHandler(async (req, res) => {
     const r = shared(), db = database(), free = Number(req.body?.free) > 0
+    if (req.body?.plans === true) await markPlanner(r, req.worker)      // this Mac writes plans too (plan-desk.js)
     for (let tries = 0; tries < 20; tries++) {
       const id = await r.rpop(lineOf(req.worker)) || (free ? await r.rpop(LINE) : null)
       if (!id) { await sleep(1000); continue }

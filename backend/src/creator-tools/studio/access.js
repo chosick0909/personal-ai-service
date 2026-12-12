@@ -37,6 +37,14 @@ export function editFramesEnabled(userId, env = process.env) {
   return [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
 }
 
+// 기획 on the Mac (plan-desk.js: what 훅ai writes while planning is written by Claude Code on a Mac, not by an API
+// call) is tried on 지영's account first, then the accounts listed in CREATOR_MAC_PLAN_IDS.  It is not opened to
+// everyone by a word here: a subscription's Claude writing for other people's requests is a question to settle first.
+export function macPlanEnabled(userId, env = process.env) {
+  const listed = String(env.CREATOR_MAC_PLAN_IDS || '').split(',').map(id => id.trim()).filter(Boolean)
+  return Boolean(userId) && [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
+}
+
 // 통째로 맡기기 on the Mac (edit-desk.js: the edit is made by Claude Code on a Mac, not by an API call) is tried on
 // 지영's account first, then the accounts listed in CREATOR_MAC_EDIT_IDS; 'all' opens it to everyone who has 편집 틀.
 export function macEditEnabled(userId, env = process.env) {
