@@ -217,7 +217,7 @@ export function registerEditDeskRoutes(router, deps) {
   router.post('/creator-tools/studio/media/:id/desk/back', asyncHandler(async (req, res) => {
     const { db, media, r } = await open(req); await ready(media, r)
     const s = await load(r, media.id), n = Number(req.body?.n)
-    if (!s.result?.versions?.some(v => v.n === n)) fail('DESK_NO_VERSION', '그 판을 찾지 못했어요.', 404)
+    if (!s.result?.versions?.some(v => v.n === n)) fail('DESK_NO_VERSION', '그 편집본을 찾지 못했어요.', 404)
     if (active(s.run) && !lost(s.run)) fail('DESK_BUSY', '지금 영상을 만들고 있어요. 끝난 뒤에 되돌려 주세요.', 409)
     s.pending = { back: n }
     await enqueue(r, media.id, s, { kind: 'back', userId: req.auth.userId })

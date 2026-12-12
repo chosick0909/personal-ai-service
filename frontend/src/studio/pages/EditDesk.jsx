@@ -11,7 +11,7 @@ import { round, hsvToHex, hexToHsv, wordsOf, flipWord, splitLine, without, withB
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const WHY = { edited: '훅ai 편집', 'by hand': '직접 고침' }
-const whyOf = why => WHY[why] || (/^back to (\d+)$/.test(why) ? `${why.slice(8)}번째 판으로 되돌림` : why)
+const whyOf = why => WHY[why] || (/^back to (\d+)$/.test(why) ? `${why.slice(8)}차 편집본으로 되돌림` : why)
 
 // A picture to send with a message: drawn small enough to send (long side 1,280px at most, then lighter until it fits).
 const SHOTS = 4, SHOT_CHARS = 620000
@@ -231,7 +231,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
     try { take(await studio.deskEdit(media.id, { n: draft.n, edit: draft.edit, spans: draft.spans, caption: draft.caption })) } catch (e) { toast({ kind: 'failed', title: '고친 내용을 보내지 못했어요', body: e.message }) } finally { setSending(false) }
   }
   const back = async n => {
-    if (sending || active || !window.confirm(`${n}번째 판으로 되돌릴까요? 지금 판도 목록에 그대로 남아요.`)) return
+    if (sending || active || !window.confirm(`${n}차 편집본으로 되돌릴까요? 지금 편집본도 목록에 그대로 남아요.`)) return
     setSending(true)
     try { take(await studio.deskBack(media.id, n)) } catch (e) { toast({ kind: 'failed', title: '되돌리지 못했어요', body: e.message }) } finally { setSending(false) }
   }
@@ -258,7 +258,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
   return <div className="st-ve st-ed">
     <div className="st-ve-head">
       <button type="button" className="st-btn st-btn-sm" onClick={onBack}><ArrowLeft size={16} />영상 목록</button>
-      <div><strong>{title || media.originalName}</strong><span className="st-muted st-small">훅ai에게 통째로 맡기기{result ? ` · ${clock(result.seconds)} · ${result.n}번째 판` : ''}</span></div>
+      <div><strong>{title || media.originalName}</strong><span className="st-muted st-small">훅ai에게 통째로 맡기기{result ? ` · ${clock(result.seconds)} · ${result.n}차 편집본` : ''}</span></div>
       <div className="st-row" style={{ gap: 8 }}>{result && shown && <a className="st-btn st-btn-sm st-btn-primary" href={result.downloadUrl || shown.url} download="edited.mp4"><Download size={15} />영상 받기</a>}</div>
     </div>
     <div className="st-ve-grid st-ed-grid">
@@ -314,7 +314,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
         {!started && <Macs toast={toast} />}
 
         {started && <div className="st-chips st-chips-scroll" role="tablist">
-          {[['talk', '대화'], ...(result ? [['subs', '자막'], ['words', '글·그래픽'], ['lines', '문장'], ['post', '표지·캡션'], ['versions', '이전 판']] : [])].map(([id, label]) => <button type="button" role="tab" key={id} className="st-chip" aria-pressed={tab === id} aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+          {[['talk', '대화'], ...(result ? [['subs', '자막'], ['words', '글·그래픽'], ['lines', '문장'], ['post', '표지·캡션'], ['versions', '이전 편집본']] : [])].map(([id, label]) => <button type="button" role="tab" key={id} className="st-chip" aria-pressed={tab === id} aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}
         </div>}
 
         {started && tab === 'talk' && <div className="st-ea">
@@ -401,9 +401,9 @@ export default function EditDesk({ media, title, onBack, toast }) {
         </div>}
 
         {result && tab === 'versions' && <div className="st-stack" style={{ gap: 8 }}>
-          <p className="st-muted st-small">만들 때마다 한 판씩 남아요. 마지막으로 고친 뒤 하루 동안 되돌릴 수 있어요.</p>
-          {[...result.versions].reverse().map(v => <div key={v.n} className="st-ed-part"><span className="st-pill st-pill-gray"><History size={13} />{v.n}번째</span><span>{whyOf(v.why)}{v.at && !Number.isNaN(Date.parse(v.at)) ? ` · ${new Date(v.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</span>
-            {v.n === result.n ? <span className="st-pill st-pill-green">지금</span> : <button type="button" className="st-btn st-btn-sm" disabled={sending || active} onClick={() => back(v.n)}>이 판으로 되돌리기</button>}</div>)}
+          <p className="st-muted st-small">만들 때마다 편집본이 하나씩 남아요. 마지막으로 고친 뒤 하루 동안 되돌릴 수 있어요.</p>
+          {[...result.versions].reverse().map(v => <div key={v.n} className="st-ed-part"><span className="st-pill st-pill-gray"><History size={13} />{v.n}차</span><span>{whyOf(v.why)}{v.at && !Number.isNaN(Date.parse(v.at)) ? ` · ${new Date(v.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</span>
+            {v.n === result.n ? <span className="st-pill st-pill-green">지금</span> : <button type="button" className="st-btn st-btn-sm" disabled={sending || active} onClick={() => back(v.n)}>이 편집본으로 되돌리기</button>}</div>)}
         </div>}
 
         {result && tab !== 'talk' && (dirty || active) && <div className="st-ed-apply">

@@ -99,7 +99,7 @@ function HandOverList({ onOpen }) {
   return <section className="st-card st-stack"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Clock3 size={20} style={{ color: 'var(--st-accent)', flex: 'none' }} />최근에 올린 영상</h3>
     <div className="st-ve-recent">{videos.map(v => { const [label, Icon, tone] = STATE[v.state] || STATE.new; return <button type="button" key={v.id} onClick={() => onOpen(v.id)}>
       <Icon size={20} className={tone} />
-      <span><strong>{v.name}</strong><small>{when(v.createdAt)} · {label}{v.state === 'done' && v.n > 1 ? ` · ${v.n}번째 판` : ''}</small></span><ArrowRight size={18} /></button> })}</div>
+      <span><strong>{v.name}</strong><small>{when(v.createdAt)} · {label}{v.state === 'done' && v.n > 1 ? ` · ${v.n}차 편집본` : ''}</small></span><ArrowRight size={18} /></button> })}</div>
   </section>
 }
 
