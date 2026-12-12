@@ -158,14 +158,17 @@ export default function EditDesk({ media, title, onBack, toast }) {
   const video = useRef(null), end = useRef(null)
   const active = desk?.run && ['queued', 'running'].includes(desk.run.status)
   const result = desk?.result || null
-  const speechless = !(media.manifest?.words || []).length
+  // A video handed over as it was uploaded was never listened to here, so whether it has speech is not known yet.
+  const speechless = ['ready', 'completed'].includes(media.status) && !(media.manifest?.words || []).length
+  const [source, setSource] = useState(null)      // the uploaded video itself, to play before there is an edit
+  const [length, setLength] = useState(0)
 
   const take = useCallback(next => {
     setDesk(next)
     const r = next.result
     if (r) { setShown(now => now?.n === r.n ? now : { n: r.n, url: r.videoUrl }); setDraft(d => d?.n === r.n ? d : { n: r.n, edit: r.edit, spans: r.spans, caption: r.caption }) }
   }, [])
-  useEffect(() => { studio.desk(media.id).then(take).catch(e => { setDesk({ messages: [], run: null, result: null }); toast({ kind: 'failed', title: '불러오지 못했어요', body: e.message }) }) }, [media.id, take, toast])
+  useEffect(() => { studio.desk(media.id, !media.previewUrl).then(s => { if (s.sourceUrl) setSource(s.sourceUrl); take(s) }).catch(e => { setDesk({ messages: [], run: null, result: null }); toast({ kind: 'failed', title: '불러오지 못했어요', body: e.message }) }) }, [media.id, media.previewUrl, take, toast])
   useEffect(() => {
     if (!active) return undefined
     const timer = setInterval(() => { studio.desk(media.id).then(take).catch(() => {}) }, 2500)
@@ -248,11 +251,13 @@ export default function EditDesk({ media, title, onBack, toast }) {
   const started = desk.messages.length > 0, failed = desk.run?.status === 'failed'
   const edit = draft?.edit || {}, cues = edit.cues || []
   const waiting = active && <li className="is-ai is-working"><b>훅ai</b><p><LoaderCircle size={16} className="st-spin" /> {desk.run.status === 'queued' ? (desk.run.ahead > 0 ? `앞에 ${desk.run.ahead}편이 있어요. 차례가 오면 바로 시작해요` : '곧 시작해요') : `${desk.run.step || '편집하는 중'}…`}
+    {/* What 훅ai is doing and saying as it works, newest last, so the wait is never a blank. */}
+    {desk.run.status === 'running' && desk.run.notes?.length > 0 && <span className="st-ed-notes" aria-live="polite">{desk.run.notes.map((n, i) => <span key={`${n.t}-${i}`} className={n.kind === 'say' ? 'is-say' : 'is-do'}><time>{new Date(n.t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>{n.text}</span>)}</span>}
     <small>끝나면 여기에서 바로 볼 수 있어요. 다른 화면에 다녀오셔도 돼요.</small></p></li>
 
   return <div className="st-ve st-ed">
     <div className="st-ve-head">
-      <button type="button" className="st-btn st-btn-sm" onClick={onBack}><ArrowLeft size={16} />직접 편집 화면</button>
+      <button type="button" className="st-btn st-btn-sm" onClick={onBack}><ArrowLeft size={16} />영상 목록</button>
       <div><strong>{title || media.originalName}</strong><span className="st-muted st-small">훅ai에게 통째로 맡기기{result ? ` · ${clock(result.seconds)} · ${result.n}번째 판` : ''}</span></div>
       <div className="st-row" style={{ gap: 8 }}>{result && shown && <a className="st-btn st-btn-sm st-btn-primary" href={result.downloadUrl || shown.url} download="edited.mp4"><Download size={15} />영상 받기</a>}</div>
     </div>
@@ -260,12 +265,12 @@ export default function EditDesk({ media, title, onBack, toast }) {
       <div className="st-ve-player">
         <div className="st-ve-stage">
           {shown ? <video ref={video} key={shown.n} src={shown.url} playsInline onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setPos(e.currentTarget.currentTime)} />
-            : media.previewUrl ? <video ref={video} src={media.previewUrl} playsInline onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setPos(e.currentTarget.currentTime)} /> : null}
+            : media.previewUrl || source ? <video ref={video} src={media.previewUrl || source} playsInline onLoadedMetadata={e => setLength(e.currentTarget.duration || 0)} onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setPos(e.currentTarget.currentTime)} /> : null}
           {insta && shown && <InstaLook caption={draft?.caption} />}
         </div>
         <div className="st-ed-bar">
           <button type="button" className="st-icon-btn" aria-label={playing ? '멈춤' : '재생'} onClick={toggle}>{playing ? <Pause size={18} /> : <Play size={18} />}</button>
-          <input type="range" min="0" max={result?.seconds || Number(media.durationSeconds) || 60} step="0.05" value={pos} aria-label="영상 위치" onChange={e => { const t = Number(e.target.value); if (video.current) video.current.currentTime = t; setPos(t) }} />
+          <input type="range" min="0" max={result?.seconds || Number(media.durationSeconds) || length || 60} step="0.05" value={pos} aria-label="영상 위치" onChange={e => { const t = Number(e.target.value); if (video.current) video.current.currentTime = t; setPos(t) }} />
           <span className="st-muted st-small">{clock(pos)}</span>
           {shown && <button type="button" className="st-btn st-btn-sm" aria-pressed={insta} onClick={() => setInsta(v => !v)}><Smartphone size={15} />인스타 화면</button>}
         </div>

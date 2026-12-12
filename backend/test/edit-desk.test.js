@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mergeEdit, cleanSpans, givenSubtitles, hexColor, jpegData } from '../src/creator-tools/studio/edit-desk.js'
+import { mergeEdit, cleanSpans, givenSubtitles, hexColor, jpegData, progressNotes } from '../src/creator-tools/studio/edit-desk.js'
 import { macEditEnabled } from '../src/creator-tools/studio/access.js'
 import { fakeDb, fakeRedis, deskApp } from './fixtures/desk-fakes.mjs'
 
@@ -67,6 +67,14 @@ test('a video goes to a Mac, comes back edited, is changed by hand and by words,
   assert.equal((await call(desk)).body.run.status, 'running')
   assert.equal((await call(`/desk/jobs/${MEDIA}/step`, { method: 'POST', token, body: { runId: 'not-mine', step: 'x' } })).status, 409)
   await call(`/desk/jobs/${MEDIA}/step`, { method: 'POST', token, body: { runId: job.runId, step: '화면을 만드는 중' } })
+  // What the editor does and says as it works reaches the waiting screen: the newest few, short, as plain lines.
+  await call(`/desk/jobs/${MEDIA}/step`, { method: 'POST', token, body: { runId: job.runId, step: '화면을 만드는 중', notes: [{ t: 1000, kind: 'say', text: ' 말을 다 들었어요 ' }, { t: 2000, kind: 'weird', text: '화면을 그리는 중' }, { t: 'x', kind: 'do', text: '' }, { text: '가'.repeat(400) }, 'not a note'] } })
+  const working = (await call(desk)).body.run
+  assert.deepEqual(working.notes.slice(0, 2), [{ t: 1000, kind: 'say', text: '말을 다 들었어요' }, { t: 2000, kind: 'do', text: '화면을 그리는 중' }])
+  assert.equal(working.notes.length, 3); assert.equal(working.notes[2].text.length, 220)
+  await call(`/desk/jobs/${MEDIA}/step`, { method: 'POST', token, body: { runId: job.runId, step: '화면을 만드는 중' } })
+  assert.equal((await call(desk)).body.run.notes.length, 3, 'a report without notes keeps the ones already shown')
+  assert.equal(progressNotes(Array.from({ length: 30 }, (_, i) => ({ t: i, text: `n${i}` }))).length, 14)
   assert.equal((await call(desk)).body.run.step, '화면을 만드는 중')
 
   const edit = { color: '#2F6BFF', subtitle: { scale: 1, y: 1290 }, cover: 2, cues: [{ id: 'c1', s: 1, e: 2, text: '안녕' }], texts: [{ id: 't1', label: '제목', text: '제목', max: 8 }], parts: [{ id: 'p1', label: '카드', on: true, s: 3 }] }
@@ -128,4 +136,41 @@ test('a video goes to a Mac, comes back edited, is changed by hand and by words,
   const back = (await call('/desk/claim', { method: 'POST', token, body: { free: 0 } })).body.job
   assert.deepEqual(back.pending, { back: 1 })
   assert.equal(existsSync(join(files, 'creator-exports', JI, MEDIA)), true)
+})
+
+test('a video is handed over as it was uploaded, without the older editor’s check, and shows in the list', async t => {
+  const files = mkdtempSync(join(tmpdir(), 'desk-')), db = fakeDb(files), redis = fakeRedis()
+  const NEW = '44444444-4444-4444-8444-444444444444', GONE = '55555555-5555-4555-8555-555555555555', path = `${JI}/${NEW}/original`
+  const soon = new Date(Date.now() + 86400000).toISOString(), past = new Date(Date.now() - 1000).toISOString()
+  db.tables.creator_media_projects.set(NEW, { id: NEW, user_id: JI, status: 'uploading', original_name: '새 영상.mp4', created_at: '2026-12-12T10:00:00Z', original_path: path, original_expires_at: soon, duration_seconds: null, manifest: { cuts: [], subtitles: [] } })
+  db.tables.creator_media_projects.set(GONE, { id: GONE, user_id: JI, status: 'uploading', original_name: '사라진 영상.mp4', created_at: '2026-12-01T10:00:00Z', original_path: `${JI}/${GONE}/original`, original_expires_at: past, manifest: {} })
+  db.tables.creator_media_projects.set('other', { id: 'other', user_id: 'someone-else', status: 'ready', original_name: '남의 영상.mp4', original_path: 'x', original_expires_at: soon, manifest: {} })
+  db.missing = new Set([path])
+  const server = deskApp({ db, redis }).listen(0); t.after(() => server.close())
+  const origin = `http://127.0.0.1:${server.address().port}`; db.origin = origin
+  const call = async (p, { method = 'GET', body, user = JI, token } = {}) => {
+    const res = await fetch(origin + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : { 'x-user': user }) }, body: body ? JSON.stringify(body) : undefined })
+    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) }
+  }
+  const desk = `/api/creator-tools/studio/media/${NEW}/desk`, list = '/api/creator-tools/studio/edit-desk/videos'
+  const token = (await call('/api/creator-tools/studio/edit-desk/workers', { method: 'POST', body: { name: 'mini-1' } })).body.code
+  await call('/desk/claim', { method: 'POST', token, body: { free: 0 } })      // the Mac is on
+
+  assert.equal((await call(list, { user: 'someone-else' })).status, 404)
+  assert.deepEqual((await call(list)).body.videos, [{ id: NEW, name: '새 영상.mp4', createdAt: '2026-12-12T10:00:00Z', n: 0, state: 'new' }], 'mine only; one that is gone and was never handed over is left out')
+
+  const early = await call(desk, { method: 'POST', body: { message: '깔끔하게' } })
+  assert.equal(early.status, 409); assert.equal(early.body.error?.code || early.body.code, 'MEDIA_NOT_READY', 'an upload still on its way is not handed over')
+  assert.equal((await call(`${desk}?source=1`)).body.sourceUrl, null)
+
+  db.missing.clear()
+  assert.match((await call(`${desk}?source=1`)).body.sourceUrl, /\/file\/creator-media\/.+\/original$/, 'the uploaded video itself plays before there is an edit')
+  assert.equal('sourceUrl' in (await call(desk)).body, false, 'only when the page asks')
+  const handed = await call(desk, { method: 'POST', body: { message: '깔끔하게' } })
+  assert.equal(handed.status, 202, 'no words were read from it, and none are asked for'); assert.equal(handed.body.run.status, 'queued')
+  assert.equal((await call(list)).body.videos[0].state, 'working')
+  const { job } = (await call('/desk/claim', { method: 'POST', token, body: { free: 1 } })).body
+  assert.equal(job.kind, 'make'); assert.equal(job.seconds, null); assert.match(job.sourceUrl, /\/original$/)
+  await call(`/desk/jobs/${NEW}/fail`, { method: 'POST', token, body: { runId: job.runId, error: 'x' } })
+  assert.equal((await call(list)).body.videos[0].state, 'failed')
 })

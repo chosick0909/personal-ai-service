@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Upload as Tus } from 'tus-js-client'
-import { UploadCloud, Film, ArrowRight, Clock3, CheckCircle2, TriangleAlert, LoaderCircle, Scissors, Clapperboard, Eye, Download } from 'lucide-react'
+import { UploadCloud, Film, ArrowRight, Clock3, CheckCircle2, TriangleAlert, LoaderCircle, Scissors, Clapperboard, Eye, Download, Wand2, MessageCircle, CircleDashed } from 'lucide-react'
 import { useStudio } from '../context'
 import { studio, when } from '../api'
 import HookLoader from '../HookLoader'
 import VideoProject from './VideoProject'
+
+const EditDesk = lazy(() => import('./EditDesk'))
 
 // 영상 편집 (Studio 2): upload once, and 훅ai checks the video against the plan, suggests cuts and builds the subtitles in one pass.
 const STAGES = [['reading_video', '영상 읽는 중'], ['transcribing', '말 받아쓰는 중'], ['reviewing_content', '훅ai가 영상 보는 중'], ['finding_safe_cuts', '자를 곳 찾는 중']]
@@ -13,6 +15,104 @@ const TYPES = ['video/mp4', 'video/quicktime', 'video/webm']
 const active = job => job && ['queued', 'running'].includes(job.status)
 const chosen = f => !f ? null : f.custom ? f.custom : f.options?.[f.chosen ?? 0] ?? null
 const planCaption = s => { const c = s?.caption?.edited || chosen(s?.caption); return c ? `${c.text || ''}${c.hashtags?.length ? `\n\n${c.hashtags.map(t => `#${t}`).join(' ')}` : ''}` : '' }
+
+// Puts the file up (it resumes if the connection drops) and gives back the video's project.
+async function sendVideo(file, onProgress, holder) {
+  const project = await studio.createMedia({ filename: file.name, size: file.size, mimeType: file.type, clientUploadId: crypto.randomUUID(), rightsConfirmed: true, purpose: 'media-analyze', studio: true })
+  if (project.job) return project
+  onProgress(0)
+  await new Promise((resolve, reject) => {
+    const upload = new Tus(file, { endpoint: project.upload.endpoint, chunkSize: 6 * 1024 * 1024, retryDelays: [0, 2000, 5000, 10000, 20000], removeFingerprintOnSuccess: true,
+      fingerprint: async () => `creator-${project.id}`, headers: { 'x-signature': project.upload.token },
+      metadata: { bucketName: project.upload.bucket, objectName: project.upload.path, contentType: file.type, cacheControl: '3600' },
+      onProgress: (sent, total) => onProgress(Math.round(sent / total * 100)), onError: reject, onSuccess: resolve })
+    holder.current = upload
+    upload.findPreviousUploads().then(prev => { if (prev[0]) upload.resumeFromPreviousUpload(prev[0]); upload.start() }).catch(reject)
+  })
+  return project
+}
+// How long a chosen file runs, read on this computer (null when the browser cannot open it).
+const secondsOf = file => new Promise(done => {
+  const v = document.createElement('video'), url = URL.createObjectURL(file), end = value => { URL.revokeObjectURL(url); done(value) }
+  v.preload = 'metadata'; v.onloadedmetadata = () => end(Number.isFinite(v.duration) ? v.duration : null); v.onerror = () => end(null); v.src = url
+})
+const KeepCard = () => <div className="st-ve-keep-card">
+  <strong>⏳ 올린 영상은 48시간 동안만 보관돼요</strong>
+  <p>'가장 좋은 릴스는 오늘 올린 릴스다'라는 말… 들어보셨나요? 🤔<br />완벽하게 다듬느라 미루는 영상보다, 오늘 올린 영상 한 편이 훨씬 많은 걸 알려줘요.</p>
+  <p>그러니 48시간이 지나기 전에 후다닥 편집해서 바로 올려 보세요! 원본은 사라져도, 올린 영상은 피드에 남으니까요 😉</p>
+  <span className="st-muted st-small">완성 영상은 7일 동안 다시 받을 수 있어요 · 올린 영상은 나만 볼 수 있어요</span>
+</div>
+
+// ----- 통째로 맡기기만 있는 편집 (the accounts whose videos a Mac edits): upload, say what you want, get the finished video -----
+function HandOverStart({ onUploaded }) {
+  const { toast } = useStudio()
+  const [file, setFile] = useState(null)
+  const [drag, setDrag] = useState(false)
+  const [rights, setRights] = useState(false)
+  const [progress, setProgress] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const uploadRef = useRef(null)
+  useEffect(() => () => { void uploadRef.current?.abort() }, [])
+  const choose = async f => {
+    if (!f) return
+    const bad = () => toast({ kind: 'failed', title: '올릴 수 없는 영상이에요', body: '300MB 이하 MP4·MOV·WebM 영상(5분 이하)을 골라주세요.' })
+    if (!TYPES.includes(f.type) || f.size > MAX_BYTES) return bad()
+    const seconds = await secondsOf(f)
+    if (seconds !== null && seconds > 300.5) return bad()
+    setFile(f)
+  }
+  const start = async () => {
+    if (!file || !rights || busy) return
+    setBusy(true)
+    try { const project = await sendVideo(file, setProgress, uploadRef); onUploaded(project.id) }
+    catch (e) { toast({ kind: 'failed', title: '영상을 올리지 못했어요', body: e.message }) } finally { setBusy(false); setProgress(null) }
+  }
+  return <section className="st-card st-stack st-ve-start">
+    <div><h3>영상을 올리면 훅ai가 통째로 편집해요</h3><p className="st-muted">자를 곳, 자막, 화면에 올릴 글과 효과까지 훅ai가 정해서 완성 영상으로 돌려드려요.</p></div>
+    <label className={`st-ve-drop${drag ? ' is-drag' : ''}${file ? ' has-file' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); void choose(e.dataTransfer.files?.[0]) }}>
+      {file ? <Film size={40} /> : <UploadCloud size={40} />}
+      <strong>{file ? file.name : '여기를 눌러 영상 고르기'}</strong>
+      <span>{file ? `${(file.size / 1024 / 1024).toFixed(1)}MB · 다른 영상으로 바꾸려면 다시 누르세요` : '또는 영상 파일을 여기로 끌어다 놓으세요 · MP4·MOV·WebM · 5분 이하 · 300MB 이하'}</span>
+      <input type="file" accept={TYPES.join(',')} onChange={e => void choose(e.target.files?.[0])} aria-label="영상 파일" />
+    </label>
+    <label className="st-ve-consent"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)} />직접 찍었거나 편집할 권한이 있는 영상이에요</label>
+    <button type="button" className="st-btn st-btn-primary st-btn-lg" disabled={!file || !rights || busy} onClick={start}>
+      {busy ? <><LoaderCircle size={20} className="st-spin" />{progress !== null ? `영상 올리는 중 ${progress}%` : '보내는 중…'}</> : <>영상 올리고 맡기러 가기<ArrowRight size={20} /></>}</button>
+    <ol className="st-sources-how st-ve-how">
+      <li><UploadCloud size={20} /><span><b>찍은 영상 올리기</b>자르거나 다듬지 않은 원본 그대로 올리면 돼요.</span></li>
+      <li><Wand2 size={20} /><span><b>원하는 느낌 말하기</b>말로 적거나, 이렇게 편집해 달라고 레퍼런스 영상을 골라요. 안 적어도 돼요.</span></li>
+      <li><MessageCircle size={20} /><span><b>완성 영상 받고, 대화로 고치기</b>고칠 장면을 보여 주며 말하면 훅ai가 다시 편집해요. 자막 글자는 직접 고칠 수도 있어요.</span></li>
+    </ol>
+    <KeepCard />
+  </section>
+}
+
+// The videos uploaded lately and where each stands; one that 훅ai is editing is looked at again every few seconds.
+const STATE = { new: ['아직 안 맡겼어요', CircleDashed, ''], working: ['훅ai가 편집하는 중', LoaderCircle, 'st-spin'], done: ['완성', CheckCircle2, 'st-ve-ok'], failed: ['편집하지 못했어요', TriangleAlert, 'st-ve-bad'] }
+function HandOverList({ onOpen }) {
+  const [videos, setVideos] = useState(null)
+  const load = useCallback(() => studio.deskVideos().then(d => setVideos(d.videos || [])).catch(() => setVideos(v => v || [])), [])
+  useEffect(() => { load() }, [load])
+  const working = videos?.some(v => v.state === 'working')
+  useEffect(() => { if (!working) return undefined; const timer = setInterval(load, 6000); return () => clearInterval(timer) }, [working, load])
+  if (!videos?.length) return null
+  return <section className="st-card st-stack"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Clock3 size={20} style={{ color: 'var(--st-accent)', flex: 'none' }} />최근에 올린 영상</h3>
+    <div className="st-ve-recent">{videos.map(v => { const [label, Icon, tone] = STATE[v.state] || STATE.new; return <button type="button" key={v.id} onClick={() => onOpen(v.id)}>
+      <Icon size={20} className={tone} />
+      <span><strong>{v.name}</strong><small>{when(v.createdAt)} · {label}{v.state === 'done' && v.n > 1 ? ` · ${v.n}번째 판` : ''}</small></span><ArrowRight size={18} /></button> })}</div>
+  </section>
+}
+
+// One video on the hand-over screen, opened by its own id (no check of the video comes first).
+function HandOverVideo({ id }) {
+  const { go, toast } = useStudio()
+  const [media, setMedia] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => { studio.media(id).then(setMedia).catch(e => setError(e.message)) }, [id])
+  if (error) return <section className="st-card st-stack"><h3>영상을 열지 못했어요</h3><p>{error}</p><button type="button" className="st-btn" onClick={() => go('edit')}>영상 목록으로</button></section>
+  if (!media) return <p className="st-muted">영상을 불러오는 중…</p>
+  return <Suspense fallback={<p className="st-muted">불러오는 중…</p>}><EditDesk media={media} toast={toast} onBack={() => go('edit')} /></Suspense>
+}
 
 function StartForm({ onStarted }) {
   const { toast } = useStudio()
@@ -41,30 +141,14 @@ function StartForm({ onStarted }) {
     if (!file || !rights || busy) return
     setBusy(true)
     try {
-      const project = await studio.createMedia({ filename: file.name, size: file.size, mimeType: file.type, clientUploadId: crypto.randomUUID(), rightsConfirmed: true, purpose: 'media-analyze', studio: true })
-      if (!project.job) {
-        setProgress(0)
-        await new Promise((resolve, reject) => {
-          const upload = new Tus(file, { endpoint: project.upload.endpoint, chunkSize: 6 * 1024 * 1024, retryDelays: [0, 2000, 5000, 10000, 20000], removeFingerprintOnSuccess: true,
-            fingerprint: async () => `creator-${project.id}`, headers: { 'x-signature': project.upload.token },
-            metadata: { bucketName: project.upload.bucket, objectName: project.upload.path, contentType: file.type, cacheControl: '3600' },
-            onProgress: (sent, total) => setProgress(Math.round(sent / total * 100)), onError: reject, onSuccess: resolve })
-          uploadRef.current = upload
-          upload.findPreviousUploads().then(prev => { if (prev[0]) upload.resumeFromPreviousUpload(prev[0]); upload.start() }).catch(reject)
-        })
-      }
+      const project = await sendVideo(file, setProgress, uploadRef)
       const job = await studio.analyzeMedia(project.id, { feedbackCaption: caption, ...(planId ? { planId } : {}) })
       onStarted(job)
     } catch (e) { toast({ kind: 'failed', title: '영상을 보내지 못했어요', body: e.message }) } finally { setBusy(false); setProgress(null) }
   }
   return <section className="st-card st-stack st-ve-start">
     <div><h3>찍은 영상을 올려주세요</h3><p className="st-muted">훅ai가 영상을 보고 고칠 점을 알려주고, 자를 곳과 자막까지 한 번에 준비해요.</p></div>
-    <div className="st-ve-keep-card">
-      <strong>⏳ 올린 영상은 48시간 동안만 보관돼요</strong>
-      <p>'가장 좋은 릴스는 오늘 올린 릴스다'라는 말… 들어보셨나요? 🤔<br />완벽하게 다듬느라 미루는 영상보다, 오늘 올린 영상 한 편이 훨씬 많은 걸 알려줘요.</p>
-      <p>그러니 48시간이 지나기 전에 후다닥 편집해서 바로 올려 보세요! 원본은 사라져도, 올린 영상은 피드에 남으니까요 😉</p>
-      <span className="st-muted st-small">완성 영상은 7일 동안 다시 받을 수 있어요 · 올린 영상은 나만 볼 수 있어요</span>
-    </div>
+    <KeepCard />
     <label className={`st-ve-drop${drag ? ' is-drag' : ''}${file ? ' has-file' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); choose(e.dataTransfer.files?.[0]) }}>
       {file ? <Film size={40} /> : <UploadCloud size={40} />}
       <strong>{file ? file.name : '여기를 눌러 영상 고르기'}</strong>
@@ -120,12 +204,15 @@ function SourcesPanel() {
   </section>
 }
 
-export default function EditPage({ jobId, tab }) {
-  const { go } = useStudio()
+export default function EditPage({ jobId, tab, videoId }) {
+  const { go, features } = useStudio()
+  // Where a Mac edits the videos, editing is handing a video over and nothing else: no check first, no cutting by hand.
+  const handOver = Boolean(features?.macEdit)
   const [job, setJob] = useState(null)
   const [error, setError] = useState('')
   useEffect(() => { if (!jobId) return; studio.job(jobId).then(setJob).catch(e => setError(e.message)) }, [jobId])
   const open = j => go('edit', { job: j.id })
+  if (handOver && videoId) return <HandOverVideo key={videoId} id={videoId} />
   if (jobId && error) return <div className="st-error" role="alert">{error}</div>
   if (jobId && !job) return <p className="st-muted">불러오는 중…</p>
   if (jobId && active(job)) return <Progress job={job} onDone={setJob} />
@@ -134,9 +221,10 @@ export default function EditPage({ jobId, tab }) {
   const sources = tab === 'sources'
   return <div className="st-stack" style={{ maxWidth: 920 }}>
     <div className="st-chips" role="tablist" aria-label="영상 편집 메뉴">
-      <button type="button" role="tab" className="st-chip" aria-selected={!sources} aria-pressed={!sources} onClick={() => go('edit')}><Scissors size={16} />내 영상 편집</button>
+      <button type="button" role="tab" className="st-chip" aria-selected={!sources} aria-pressed={!sources} onClick={() => go('edit')}>{handOver ? <Wand2 size={16} /> : <Scissors size={16} />}{handOver ? '영상 맡기기' : '내 영상 편집'}</button>
       <button type="button" role="tab" className="st-chip" aria-selected={sources} aria-pressed={sources} onClick={() => go('edit', { tab: 'sources' })}><Clapperboard size={16} />영상 소스</button>
     </div>
-    {sources ? <SourcesPanel /> : <><StartForm onStarted={open} /><RecentList onOpen={open} /></>}
+    {sources ? <SourcesPanel /> : handOver ? <><HandOverStart onUploaded={id => go('edit', { video: id })} /><HandOverList onOpen={id => go('edit', { video: id })} /></>
+      : <><StartForm onStarted={open} /><RecentList onOpen={open} /></>}
   </div>
 }

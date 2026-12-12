@@ -14,11 +14,12 @@ export function fakeRedis() {
     async hset(k, f, v) { hash(k).set(f, v) }, async hget(k, f) { return hash(k).get(f) ?? null }, async hgetall(k) { return Object.fromEntries(hash(k)) }, async hdel(k, f) { hash(k).delete(f) } }
 }
 // files: a folder standing in for storage; signed addresses point back at this server (origin is set once it listens).
+// db.missing (a Set of paths): files not in storage yet, as with an upload still on its way.
 export function fakeDb(files) {
   const tables = { creator_media_projects: new Map(), creator_media_artifacts: new Map(), creator_reel_user_analyses: new Map(), creator_success_reels: new Map() }
   const db = { tables, origin: '', from(table) {
     const filters = []; let action = 'select', payload
-    const api = { select() { return api }, eq(k, v) { filters.push(r => r[k] === v); return api }, in(k, list) { filters.push(r => list.includes(r[k])); return api }, maybeSingle() { api.one = true; return api },
+    const api = { select() { return api }, order() { return api }, limit() { return api }, eq(k, v) { filters.push(r => r[k] === v); return api }, in(k, list) { filters.push(r => list.includes(r[k])); return api }, maybeSingle() { api.one = true; return api },
       upsert(p) { action = 'upsert'; payload = p; return api },
       then(resolve) {
         if (action === 'upsert') { tables[table].set(payload.path || payload.id, payload); return resolve({ data: payload, error: null }) }
@@ -27,7 +28,7 @@ export function fakeDb(files) {
       } }
     return api },
     storage: { from: bucket => ({
-      async createSignedUrl(path, _seconds, options) { return { data: { signedUrl: `${db.origin}/file/${bucket}/${path}${options?.download ? '?download=' + options.download : ''}` }, error: null } },
+      async createSignedUrl(path, _seconds, options) { if (db.missing?.has(path)) return { data: null, error: { message: 'Object not found' } }; return { data: { signedUrl: `${db.origin}/file/${bucket}/${path}${options?.download ? '?download=' + options.download : ''}` }, error: null } },
       async createSignedUploadUrl(path) { return { data: { signedUrl: `${db.origin}/put/${bucket}/${path}`, token: 't', path }, error: null } } }) } }
   db.files = files
   return db

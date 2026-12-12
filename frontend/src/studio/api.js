@@ -60,7 +60,8 @@ export const studio = {
   // 통째로 맡기기: the talk with 훅ai about this video and how far its editing has got; asking starts it editing (a few minutes).
   assistant: id => creatorRequest(`/creator-tools/studio/media/${id}/assistant`),
   askAssistant: (id, revision, message) => creatorRequest(`/creator-tools/studio/media/${id}/assistant`, { method: 'POST', body: { revision, message } }),
-  desk: id => creatorRequest(`/creator-tools/studio/media/${id}/desk`),
+  desk: (id, source = false) => creatorRequest(`/creator-tools/studio/media/${id}/desk${source ? '?source=1' : ''}`),
+  deskVideos: () => creatorRequest('/creator-tools/studio/edit-desk/videos'),
   deskAsk: (id, body) => creatorRequest(`/creator-tools/studio/media/${id}/desk`, { method: 'POST', body }),
   deskEdit: (id, body) => creatorRequest(`/creator-tools/studio/media/${id}/desk/edit`, { method: 'POST', body }),
   deskShot: (id, data) => creatorRequest(`/creator-tools/studio/media/${id}/desk/shots`, { method: 'POST', body: { data } }),

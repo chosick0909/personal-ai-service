@@ -137,7 +137,8 @@ export default function StudioApp() {
   const from = window.history.state?.from
   const back = from && from !== route.page && TITLES[from] ? { name: TITLES[from][0], go: () => window.history.back() } : null
   const value = useMemo(() => ({ go, back, route, toast, dismiss, analyze, tracking, categories, features, user: currentUser }), [go, back?.name, route, toast, dismiss, analyze, tracking, categories, features, currentUser])
-  const [title, sub] = TITLES[route.page] || TITLES.reels
+  // (Where a Mac edits the videos, editing is handing a video over: the line under the title says so.)
+  const [title, sub] = route.page === 'edit' && features?.macEdit ? [TITLES.edit[0], '영상을 올리고 훅ai에게 통째로 맡기기 · 영상 소스'] : TITLES[route.page] || TITLES.reels
   // Every visit opens with the upgrade popup until it is closed in that visit ('24시간 동안 보지 않기' skips it for a day), then the guided tour once.
   const [guide, setGuide] = useState(null)
   // A trial link is for showing the studio to someone new: on every load its guided tour runs first, whatever was dismissed before.
@@ -194,7 +195,7 @@ export default function StudioApp() {
             : route.page === 'plan' ? <PlanWizard key={route.params.session} sessionId={route.params.session} />
             : route.page === 'formulas' ? <FormulasPage />
             : route.page === 'library' ? <LibraryPage />
-            : route.page === 'edit' ? <EditPage key={route.params.job || route.params.tab || 'start'} jobId={route.params.job} tab={route.params.tab} />
+            : route.page === 'edit' ? <EditPage key={route.params.job || route.params.video || route.params.tab || 'start'} jobId={route.params.job} tab={route.params.tab} videoId={route.params.video} />
             : route.page === 'style' ? <StylePage />
             : route.page === 'carousels' && features.carouselMaker ? <CarouselsPage />
             : route.page === 'carousel' && features.carouselMaker ? <PlanWizard key={route.params.id} sessionId={route.params.id} />
@@ -202,7 +203,7 @@ export default function StudioApp() {
             : <ReelsPage />}
         </div>
       </div>
-      {route.page !== 'plan' && route.page !== 'new' && route.page !== 'carousel' && !(route.page === 'edit' && route.params.job) && <button type="button" data-tour="new" className="st-fab" aria-label="내 기획안 만들기" onClick={() => go('new')}><SquarePen size={24} /><span className="st-fab-label">내 기획안 만들기</span></button>}
+      {route.page !== 'plan' && route.page !== 'new' && route.page !== 'carousel' && !(route.page === 'edit' && (route.params.job || route.params.video)) && <button type="button" data-tour="new" className="st-fab" aria-label="내 기획안 만들기" onClick={() => go('new')}><SquarePen size={24} /><span className="st-fab-label">내 기획안 만들기</span></button>}
       {guide === 'popup' && <UpdatePopup onClose={() => setGuide(g => g === 'popup' ? null : g)} onTour={() => { if (route.page !== 'reels') go('reels'); setTimeout(() => setGuide('tour'), 500) }} />}
       {guide === 'tour' && <Tour onClose={() => setGuide(null)} />}
       <div className="st-toasts" aria-live="polite">{toasts.map(t => <div key={t.id} className={`st-toast st-toast-${t.kind}`}>

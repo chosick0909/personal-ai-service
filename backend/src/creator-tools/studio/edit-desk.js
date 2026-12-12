@@ -37,6 +37,8 @@ const sharedDatabase = database
 const sharedRedis = () => { if (!redis) { redis = new Redis({ ...redisConnection(), maxRetriesPerRequest: 1 }); redis.on('error', () => {}) } return redis }
 const sha = token => createHash('sha256').update(token).digest('hex')
 const text = (v, max) => typeof v === 'string' ? v.normalize('NFC').replace(/\u0000/g, '').trim().slice(0, max) : ''
+// What a Mac reports of the editor at work: a few short lines, each something it did ('do') or said ('say').
+export const progressNotes = list => list.slice(-14).map(n => ({ t: Number.isFinite(Number(n?.t)) ? Math.round(Number(n.t)) : Date.now(), kind: n?.kind === 'say' ? 'say' : 'do', text: text(n?.text, 220) })).filter(n => n.text)
 const num = (v, lo, hi, fallback) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback }
 const round = v => Math.round(v * 100) / 100
 export const hexColor = v => /^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toUpperCase() : null
@@ -86,7 +88,7 @@ async function publicState(db, r, s, mediaId, now = Date.now()) {
   if (run?.status === 'queued') { const line = await r.lrange(run.worker && !HEAVY.has(run.kind) ? lineOf(run.worker) : LINE, 0, -1).catch(() => []); const at = line.lastIndexOf(mediaId); ahead = at < 0 ? 0 : line.length - 1 - at }
   const res = s.result, sign = (p, download) => p ? query(db.storage.from(OUTPUT_BUCKET).createSignedUrl(p, 6 * 3600, download ? { download } : undefined)).then(v => v.signedUrl).catch(() => null) : null
   return { messages: s.messages.map(({ role, text: t, at, shots }) => ({ role, text: t, at, ...(shots?.length ? { shots } : {}) })),
-    run: run ? { id: run.id, kind: run.kind, status: run.status, step: run.step || '', error: run.error || '', ahead } : null,
+    run: run ? { id: run.id, kind: run.kind, status: run.status, step: run.step || '', error: run.error || '', ahead, ...(run.status === 'running' && run.notes?.length ? { notes: run.notes } : {}) } : null,
     ask: s.ask ? { color: s.ask.color || null, refs: (s.ask.refs || []).map(({ id, title }) => ({ id, title })), subtitles: Boolean(s.ask.subtitles) } : null,
     result: res ? { n: res.n, videoUrl: await sign(res.videoPath), downloadUrl: await sign(res.videoPath, 'edited.mp4'), seconds: res.seconds, edit: res.edit, spans: res.spans, clips: res.clips || [], lines: res.lines || [], caption: res.caption || '',
       versions: (res.versions || []).map(({ n, why, at }) => ({ n, why, at })) } : null }
@@ -109,18 +111,41 @@ export function registerEditDeskRoutes(router, deps) {
   const open = async req => { enabled(req); const d = deps(), media = await ownedMedia(d.db, uuid(req.params.id), req.auth.userId); return { db: d.db, media, r: d.redis } }
   const ready = async (media, r) => {
     if (!(await anyOnline(r))) fail('DESK_OFFLINE', '편집을 맡는 컴퓨터가 지금 꺼져 있어요. 잠시 뒤 다시 맡겨 주세요.', 503)
-    if (!['ready', 'completed'].includes(media.status)) fail('MEDIA_NOT_READY', '영상 분석이 끝난 뒤에 맡길 수 있어요.', 409)
     if (Date.parse(media.original_expires_at) <= Date.now() || !media.original_path) fail('MEDIA_EXPIRED', '원본 보관 기간이 지나 편집할 수 없어요. 영상을 다시 올려주세요.', 410)
   }
+  // A video is handed over as it was uploaded: 훅ai's own check of it (the older editor's first step) is not needed,
+  // only the file itself.  One that was never checked is looked up in storage, so a half-sent upload is not handed over.
+  const analysed = media => ['ready', 'completed'].includes(media.status)
+  const uploaded = async (db, media) => analysed(media) || Boolean(await query(db.storage.from(BUCKET).createSignedUrl(media.original_path, 60)).then(v => v?.signedUrl, () => null))
 
   router.get('/creator-tools/studio/media/:id/desk', asyncHandler(async (req, res) => {
     const { db, media, r } = await open(req)
-    res.set('Cache-Control', 'private, no-store').json(await publicState(db, r, await load(r, media.id), media.id))
+    const state = await publicState(db, r, await load(r, media.id), media.id)
+    // ?source=1 (the page asks once, on opening): the uploaded video itself, to play before there is an edit of it.
+    if (req.query.source === '1' && !state.result && media.original_path && Date.parse(media.original_expires_at) > Date.now())
+      state.sourceUrl = await query(db.storage.from(BUCKET).createSignedUrl(media.original_path, 6 * 3600)).then(v => v?.signedUrl || null, () => null)
+    res.set('Cache-Control', 'private, no-store').json(state)
+  }))
+
+  // The videos this account uploaded lately and where each stands, for the list on the page (newest first).
+  router.get('/creator-tools/studio/edit-desk/videos', asyncHandler(async (req, res) => {
+    enabled(req); const d = deps()
+    const rows = await query(d.db.from('creator_media_projects').select('id,original_name,created_at,original_expires_at').eq('user_id', req.auth.userId).order('created_at', { ascending: false }).limit(20))
+    const videos = []
+    for (const m of rows || []) {
+      const s = await load(d.redis, m.id), live = Date.parse(m.original_expires_at) > Date.now()
+      if (!s.messages.length && !live) continue      // never handed over and gone: nothing to open
+      const run = s.run && lost(s.run) ? null : s.run
+      videos.push({ id: m.id, name: m.original_name, createdAt: m.created_at, n: s.result?.n || 0,
+        state: run && ['queued', 'running'].includes(run.status) ? 'working' : s.result ? 'done' : run?.status === 'failed' ? 'failed' : 'new' })
+    }
+    res.set('Cache-Control', 'private, no-store').json({ videos })
   }))
 
   // Hand the video over (first time) or ask for a change in words (after a result).
   router.post('/creator-tools/studio/media/:id/desk', asyncHandler(async (req, res) => {
     const { db, media, r } = await open(req); await ready(media, r)
+    if (!(await uploaded(db, media))) fail('MEDIA_NOT_READY', '영상이 아직 다 올라오지 않았어요. 올리기가 끝난 뒤에 맡겨 주세요.', 409)
     const s = await load(r, media.id), first = !s.result
     if (active(s.run) && !lost(s.run)) fail('DESK_BUSY', '훅ai가 아직 편집하는 중이에요. 끝난 뒤에 말씀해 주세요.', 409)
     const words = text(req.body?.message, 1000), retry = first && Boolean(s.ask) && req.body?.retry === true      // a first try that failed is handed over again as it was
@@ -128,7 +153,7 @@ export function registerEditDeskRoutes(router, deps) {
     if (s.messages.filter(m => m.role === 'user' && Date.now() - m.at < DAY * 1000).length >= 30) fail('DESK_DAILY_LIMIT', '이 영상은 오늘 훅ai에게 30번 말씀하셨어요. 내일 이어서 맡길 수 있어요.', 429)
     if (first && !retry) {
       const subtitles = givenSubtitles(req.body?.subtitles)
-      if (!(media.manifest?.words || []).length && !subtitles) fail('DESK_NO_WORDS', '말소리가 없는 영상이에요. 넣을 자막을 함께 적어 주세요.', 422)
+      if (analysed(media) && !(media.manifest?.words || []).length && !subtitles) fail('DESK_NO_WORDS', '말소리가 없는 영상이에요. 넣을 자막을 함께 적어 주세요.', 422)
       // Reference reels: from 내 레퍼런스 (a link is added there first, by the page).  The video address is read now; it lasts hours.
       const picked = [...new Set((Array.isArray(req.body?.references) ? req.body.references : []).map(v => text(v, 40)).filter(Boolean))].slice(0, 2)
       const mine = picked.length ? await query(db.from('creator_reel_user_analyses').select('shortcode').eq('user_id', req.auth.userId).in('shortcode', picked)) : []
@@ -277,7 +302,9 @@ export function createEditDeskWorkerRouter({ sleep = ms => new Promise(done => s
 
   router.post('/jobs/:id/step', asyncHandler(async (req, res) => {
     const { r, id, s } = await mine(req)
-    s.run = { ...s.run, step: text(req.body?.step, 60) || s.run.step, beat: Date.now() }
+    // notes: what the editor is doing and saying as it works, shown to the person waiting (the newest few).
+    const notes = Array.isArray(req.body?.notes) ? progressNotes(req.body.notes) : s.run.notes
+    s.run = { ...s.run, step: text(req.body?.step, 60) || s.run.step, beat: Date.now(), ...(notes?.length ? { notes } : {}) }
     await save(r, id, s); res.status(204).end()
   }))
 
