@@ -82,6 +82,9 @@ export function givenSubtitles(raw) {
   return { kind: /\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(body) ? 'srt' : 'txt', text: body }
 }
 
+// How big the subtitle's letters are drawn at 100% (stage pixels, 1080 wide), read from the scene the editor made: the
+// page shows a new size and height over the video before it is drawn again.  null when the scene says it another way.
+export const subtitleBase = scene => { const m = /fontSize\s*=\s*([\d.]+)\s*\*\s*EDIT\.subtitle\.scale/.exec(String(scene || '')), n = m ? Number(m[1]) : NaN; return n >= 20 && n <= 240 ? n : null }
 async function publicState(db, r, s, mediaId, now = Date.now()) {
   const run = lost(s.run, now) ? { ...s.run, status: 'failed', error: '편집이 중간에 끊겼어요. 다시 맡겨 주세요.' } : s.run
   let ahead = 0
@@ -90,7 +93,7 @@ async function publicState(db, r, s, mediaId, now = Date.now()) {
   return { messages: s.messages.map(({ role, text: t, at, shots }) => ({ role, text: t, at, ...(shots?.length ? { shots } : {}) })),
     run: run ? { id: run.id, kind: run.kind, status: run.status, step: run.step || '', error: run.error || '', ahead, ...(run.status === 'running' && run.notes?.length ? { notes: run.notes } : {}) } : null,
     ask: s.ask ? { color: s.ask.color || null, refs: (s.ask.refs || []).map(({ id, title }) => ({ id, title })), subtitles: Boolean(s.ask.subtitles) } : null,
-    result: res ? { n: res.n, videoUrl: await sign(res.videoPath), downloadUrl: await sign(res.videoPath, 'edited.mp4'), seconds: res.seconds, edit: res.edit, spans: res.spans, clips: res.clips || [], lines: res.lines || [], caption: res.caption || '',
+    result: res ? { n: res.n, videoUrl: await sign(res.videoPath), downloadUrl: await sign(res.videoPath, 'edited.mp4'), seconds: res.seconds, edit: res.edit, spans: res.spans, clips: res.clips || [], lines: res.lines || [], caption: res.caption || '', subtitleBase: res.subtitleBase || null,
       versions: (res.versions || []).map(({ n, why, at }) => ({ n, why, at })) } : null }
 }
 
@@ -121,6 +124,8 @@ export function registerEditDeskRoutes(router, deps) {
   router.get('/creator-tools/studio/media/:id/desk', asyncHandler(async (req, res) => {
     const { db, media, r } = await open(req)
     const state = await publicState(db, r, await load(r, media.id), media.id)
+    // (An edit finished before the size was kept: read it from the scene when the page opens.)
+    if (req.query.source === '1' && state.result && !state.result.subtitleBase) state.result.subtitleBase = subtitleBase(await r.get(sceneKey(media.id)).catch(() => null))
     // ?source=1 (the page asks once, on opening): the uploaded video itself, to play before there is an edit of it.
     if (req.query.source === '1' && !state.result && media.original_path && Date.parse(media.original_expires_at) > Date.now())
       state.sourceUrl = await query(db.storage.from(BUCKET).createSignedUrl(media.original_path, 6 * 3600)).then(v => v?.signedUrl || null, () => null)
@@ -324,7 +329,8 @@ export function createEditDeskWorkerRouter({ sleep = ms => new Promise(done => s
     s.result = { n: Number(b.n) || (s.result?.n || 0) + 1, videoPath, seconds: round(num(b.seconds, 0, 3600, 0)),
       edit: b.edit && typeof b.edit === 'object' ? b.edit : s.result?.edit || {}, spans: cleanSpans(b.spans, 36000), cut: cutOptions(b.cut, s.result?.cut), caption: b.caption === undefined ? s.pending?.caption ?? s.result?.caption ?? '' : text(b.caption, 2200),
       clips: Array.isArray(b.clips) ? b.clips.slice(0, 600).map(c => ({ a: round(num(c?.a, 0, 36000, 0)), b: round(num(c?.b, 0, 36000, 0)), at: round(num(c?.at, 0, 36000, 0)) })) : s.result?.clips || [],
-      lines: Array.isArray(b.lines) ? b.lines.slice(0, 600).map(l => ({ a: round(num(l?.a, 0, 36000, 0)), b: round(num(l?.b, 0, 36000, 0)), text: text(l?.text, 500) })) : s.result?.lines || [], versions }
+      lines: Array.isArray(b.lines) ? b.lines.slice(0, 600).map(l => ({ a: round(num(l?.a, 0, 36000, 0)), b: round(num(l?.b, 0, 36000, 0)), text: text(l?.text, 500) })) : s.result?.lines || [], versions,
+      subtitleBase: typeof b.scene === 'string' ? subtitleBase(b.scene) : s.result?.subtitleBase || null }
     if (typeof b.scene === 'string' && b.scene.length < 400000) await r.set(sceneKey(id), b.scene, 'EX', KEEP)
     if (HEAVY.has(s.run.kind) && reply) s.messages.push({ role: 'assistant', text: reply, at: Date.now() })
     s.run = { id: s.run.id, kind: s.run.kind, status: 'done', worker: req.worker, beat: Date.now() }; s.pending = null

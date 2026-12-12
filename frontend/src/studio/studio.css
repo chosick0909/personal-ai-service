@@ -1201,3 +1201,10 @@ html.st-html body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   .st-ed .st-ve-panel > .st-ea { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); grid-auto-rows:auto; }
   .st-ed .st-ea-talk { overflow-y:auto; align-content:start; padding:2px 8px 2px 2px; }
 }
+
+/* 자막 크기·높이 미리보기: the line said now, at the new size and place, over the video (same measures as the drawn one:
+   letters as big as this video draws them on a 1080-wide stage, the top of the line at y of 1920) */
+.st-ed-subpre { position:absolute; left:0; right:0; display:grid; justify-items:center; pointer-events:none; line-height:1.25; font-weight:800; color:#fff; white-space:nowrap; }
+.st-ed-subpre span { padding:0 .12em; outline:2px dashed #fff; outline-offset:2px; border-radius:6px; background:rgba(20,16,40,.45); text-shadow:0 0 .08em #000, 0 .04em .1em rgba(0,0,0,.8); }
+.st-ed-subpre b { font-weight:800; color:var(--main); }
+.st-ed-subpre i { position:absolute; bottom:calc(100% + 6px); font-style:normal; font-size:11.5px; font-weight:700; line-height:1; padding:4px 8px; border-radius:999px; background:var(--st-accent); color:#fff; }

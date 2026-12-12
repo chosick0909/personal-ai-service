@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react'
 import { ArrowLeft, Wand2, LoaderCircle, Send, Download, X, Plus, Trash2, Scissors, Merge, Play, Pause, Copy, Image as ImageIcon, Smartphone, Heart, MessageCircle, MoreHorizontal, Music, Link2, Check, History, Monitor, Camera, ImagePlus } from 'lucide-react'
 import { studio } from '../api'
 import { round, hsvToHex, hexToHsv, wordsOf, flipWord, splitLine, without, withBack, keptShare } from '../lib/deskEdit'
@@ -162,13 +162,14 @@ export default function EditDesk({ media, title, onBack, toast }) {
   const speechless = ['ready', 'completed'].includes(media.status) && !(media.manifest?.words || []).length
   const [source, setSource] = useState(null)      // the uploaded video itself, to play before there is an edit
   const [length, setLength] = useState(0)
+  const [subBase, setSubBase] = useState(null)   // the subtitle's letter size at 100%, as this video draws it
 
   const take = useCallback(next => {
     setDesk(next)
     const r = next.result
     if (r) { setShown(now => now?.n === r.n ? now : { n: r.n, url: r.videoUrl }); setDraft(d => d?.n === r.n ? d : { n: r.n, edit: r.edit, spans: r.spans, caption: r.caption }) }
   }, [])
-  useEffect(() => { studio.desk(media.id, !media.previewUrl).then(s => { if (s.sourceUrl) setSource(s.sourceUrl); take(s) }).catch(e => { setDesk({ messages: [], run: null, result: null }); toast({ kind: 'failed', title: '불러오지 못했어요', body: e.message }) }) }, [media.id, media.previewUrl, take, toast])
+  useEffect(() => { studio.desk(media.id, true).then(s => { if (s.sourceUrl) setSource(s.sourceUrl); if (s.result?.subtitleBase) setSubBase(s.result.subtitleBase); take(s) }).catch(e => { setDesk({ messages: [], run: null, result: null }); toast({ kind: 'failed', title: '불러오지 못했어요', body: e.message }) }) }, [media.id, take, toast])
   useEffect(() => {
     if (!active) return undefined
     const timer = setInterval(() => { studio.desk(media.id).then(take).catch(() => {}) }, 2500)
@@ -250,6 +251,11 @@ export default function EditDesk({ media, title, onBack, toast }) {
   if (!desk) return <p className="st-muted">불러오는 중…</p>
   const started = desk.messages.length > 0, failed = desk.run?.status === 'failed'
   const edit = draft?.edit || {}, cues = edit.cues || []
+  // The subtitle's size and height are drawn again on the Mac; until then the new size and place are shown over the
+  // video with the line said at this moment (the old line, still in the picture, is where it was).
+  const subNow = { scale: edit.subtitle?.scale ?? 1, y: edit.subtitle?.y ?? 1290 }, subWas = { scale: result?.edit?.subtitle?.scale ?? 1, y: result?.edit?.subtitle?.y ?? 1290 }
+  const subMoved = Boolean(result && draft && tab === 'subs' && !active && (subNow.scale !== subWas.scale || subNow.y !== subWas.y))
+  const subLine = subMoved ? (cues.filter(c => inVideo(c.s) && (toMade(c.s) ?? 0) <= pos + 0.05).at(-1) || cues.find(c => inVideo(c.s)) || cues[0]) : null
   const waiting = active && <li className="is-ai is-working"><b>훅ai</b><p><LoaderCircle size={16} className="st-spin" /> {desk.run.status === 'queued' ? (desk.run.ahead > 0 ? `앞에 ${desk.run.ahead}편이 있어요. 차례가 오면 바로 시작해요` : '곧 시작해요') : `${desk.run.step || '편집하는 중'}…`}
     {/* What 훅ai is doing and saying as it works, newest last, so the wait is never a blank. */}
     {desk.run.status === 'running' && desk.run.notes?.length > 0 && <span className="st-ed-notes" aria-live="polite">{desk.run.notes.map((n, i) => <span key={`${n.t}-${i}`} className={n.kind === 'say' ? 'is-say' : 'is-do'}><time>{new Date(n.t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>{n.text}</span>)}</span>}
@@ -267,6 +273,9 @@ export default function EditDesk({ media, title, onBack, toast }) {
           {shown ? <video ref={video} key={shown.n} src={shown.url} playsInline onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setPos(e.currentTarget.currentTime)} />
             : media.previewUrl || source ? <video ref={video} src={media.previewUrl || source} playsInline onLoadedMetadata={e => setLength(e.currentTarget.duration || 0)} onClick={toggle} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={e => setPos(e.currentTarget.currentTime)} /> : null}
           {insta && shown && <InstaLook caption={draft?.caption} />}
+          {subMoved && subLine && <div className="st-ed-subpre" aria-hidden="true" style={{ top: `${subNow.y / 19.2}%`, fontSize: `${(result.subtitleBase || subBase || 68) * subNow.scale / 10.8}cqw`, '--main': edit.color || '#FFE14D' }}>
+            <i>바뀔 자막 미리보기</i><span>{wordsOf(subLine.text).map((w, i) => <Fragment key={i}>{i > 0 && ' '}{w.strong ? <b>{w.text}</b> : w.text}</Fragment>)}</span>
+          </div>}
         </div>
         <div className="st-ed-bar">
           <button type="button" className="st-icon-btn" aria-label={playing ? '멈춤' : '재생'} onClick={toggle}>{playing ? <Pause size={18} /> : <Play size={18} />}</button>
@@ -352,6 +361,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
             <label>자막 크기<input type="range" min="0.6" max="1.6" step="0.05" value={edit.subtitle?.scale ?? 1} onChange={e => setEdit(x => ({ subtitle: { ...x.subtitle, scale: Number(e.target.value) } }))} /><span>{Math.round((edit.subtitle?.scale ?? 1) * 100)}%</span></label>
             <label>자막 높이<input type="range" min="200" max="1600" step="10" value={edit.subtitle?.y ?? 1290} onChange={e => setEdit(x => ({ subtitle: { ...x.subtitle, y: Number(e.target.value) } }))} /><span>{(edit.subtitle?.y ?? 1290) < 700 ? '위' : (edit.subtitle?.y ?? 1290) < 1100 ? '가운데' : '아래'}</span></label>
           </div>
+          {subMoved && <p className="st-muted st-small">영상 위 점선 안이 바뀔 크기와 자리예요. '고친 대로 다시 만들기'를 누르면 영상에 들어가요.</p>}
           <p className="st-muted st-small">낱말을 누르면 강조가 켜지고 꺼져요. 줄을 누르면 그 장면으로 가요.</p>
           {cues.map((c, i) => { const words = wordsOf(c.text), gone = !inVideo(c.s); return <article key={c.id} className={`st-ed-cue${gone ? ' is-gone' : ''}`}>
             <div className="st-row" style={{ justifyContent: 'space-between', gap: 8 }}>

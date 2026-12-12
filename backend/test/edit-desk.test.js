@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mergeEdit, cleanSpans, givenSubtitles, hexColor, jpegData, progressNotes } from '../src/creator-tools/studio/edit-desk.js'
+import { mergeEdit, cleanSpans, givenSubtitles, hexColor, jpegData, progressNotes, subtitleBase } from '../src/creator-tools/studio/edit-desk.js'
 import { macEditEnabled } from '../src/creator-tools/studio/access.js'
 import { fakeDb, fakeRedis, deskApp } from './fixtures/desk-fakes.mjs'
 
@@ -87,6 +87,8 @@ test('a video goes to a Mac, comes back edited, is changed by hand and by words,
   assert.equal((await call(`/desk/jobs/${MEDIA}/done`, { method: 'POST', token, body: { runId: job.runId, videoPath: `other/${MEDIA}/desk-1.mp4` } })).status, 400, 'only into this video’s own place')
   assert.equal((await finish(job.runId, { n: 1, edit, caption: '캡션', reply: '이렇게 편집했어요', versions: [{ n: 1, why: 'edited', at: 'now' }] })).status, 204)
   let state = (await call(desk)).body
+  assert.equal(state.result.subtitleBase, null, 'a scene that does not say the size leaves it to the page')
+  assert.equal(subtitleBase("sub.style.fontSize = 60 * EDIT.subtitle.scale + 'px'"), 60); assert.equal(subtitleBase('fontSize = 9999 * EDIT.subtitle.scale'), null)
   assert.equal(state.run.status, 'done'); assert.equal(state.result.n, 1); assert.equal(state.result.caption, '캡션'); assert.deepEqual(state.messages.map(m => m.role), ['user', 'assistant'])
   assert.equal(await (await fetch(state.result.videoUrl)).text(), 'video 1'); assert.match(state.result.downloadUrl, /download=edited\.mp4$/)
   assert.equal((await call('/api/creator-tools/studio/edit-desk/workers', { user: 'someone-else' })).status, 404, 'only the owner sees and connects Macs')
