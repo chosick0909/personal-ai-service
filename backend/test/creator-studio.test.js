@@ -473,6 +473,13 @@ test('what the search brought back beside the topic is taken out before the plan
   assert.equal(product.facts.length, 2)
 })
 
+test('picks the student leaves to 훅ai are filled with the real names the research found, never with the speaker\'s own results', async () => {
+  const { ASK_RULE } = await import('../src/creator-tools/studio/engine.js')
+  assert.match(ASK_RULE, /맡긴 것이 영상의 알맹이가 될 대상[^.]*이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다/)
+  assert.match(ASK_RULE, /research에 있는 실제 대상 가운데 주제에 맞는 것을 훅ai가 골라 이름으로 말하고/)
+  assert.match(ASK_RULE, /화자가 직접 겪어야만 말할 수 있는 것[^.]*은 지어내지 않고/)
+})
+
 test('a topic that picks among many products is looked up for real candidates by name and for what buyers say of them', async () => {
   const { researchTopic, kindPrompt, TOPIC_KINDS } = await import('../src/creator-tools/studio/research.js')
   assert.ok(TOPIC_KINDS.includes('picks'))
