@@ -420,6 +420,21 @@ async function weakContent(providers, session, scripts, field = null) {
   return (Array.isArray(result?.weak) ? result.weak : []).map(m => ({ line: clean(m?.line, 160), why: clean(m?.why, 160) })).filter(m => m.line && m.why).slice(0, 8)
     .map(m => `알맹이가 약한 줄 "${m.line}": ${m.why}`)
 }
+// Which script versions the findings point at: a finding quotes the line it is about, so it belongs to the version(s)
+// holding that line. null when some finding names no version, or every version is named: then all are written again.
+export function flaggedOptions(raw, found) {
+  const options = Array.isArray(raw?.options) ? raw.options : []
+  if (options.length < 2 || !found.length) return null
+  const starts = options.map(o => (Array.isArray(o?.lines) ? o.lines : []).map(l => squash(l?.spoken)).filter(t => t.length >= 6).map(t => t.slice(0, 30)))
+  const hit = new Set()
+  for (const finding of found) {
+    const said = squash(finding)
+    const at = starts.flatMap((lines, i) => lines.some(t => said.includes(t)) ? [i] : [])
+    if (!at.length) return null
+    for (const i of at) hit.add(i)
+  }
+  return hit.size < options.length ? [...hit].sort((a, b) => a - b) : null
+}
 const WEAK_FIX = ' 알맹이가 약한 줄은 그 자리가 하는 일과 장치는 그대로 두고, 이 시청자가 몰랐거나 자기 얘기라고 느낄 구체적인 내용(눈에 보이는 행동·장면·숫자, 대부분이 하는 것과의 차이)으로 바꿔 채웁니다. 설명을 덧붙이는 것이 아니라 내용을 바꾸는 것이므로 그 줄과 전체의 분량은 늘리지 않습니다. 구체적으로 쓰려고 수강생이 주지 않은 경험·수치·사실을 지어내지 않습니다(원칙 2).'
 const STRUCTURAL_GAP = /^(레퍼런스의 이 문장이 들어간 구간이 없음|구간의 말이 원문 분량의 절반에 못 미침|전체 분량이 레퍼런스보다 김)/
 // Segments whose script says far less than the reference segment did: the job of the lines left out is not done.
@@ -489,6 +504,22 @@ export async function generateStage(deps, session, stage) {
       // A draft missing part of the reference (found in code) is worse than any number of wording notes.
       tried.push({ raw, findings: found.reduce((n, f) => n + (STRUCTURAL_GAP.test(f) ? 10 : 1), 0) })
       if (!found.length || round === rounds) break
+      // Script versions: only the versions a finding points at are written again. The others passed the same reads, so
+      // writing all of them anew took the time twice and could lose a version that was already good.
+      const hit = stage === 'script' ? flaggedOptions(raw, found) : null
+      if (hit) {
+        const drafts = raw.options.map(o => ({ label: clean(o?.label, 40), lines: (Array.isArray(o?.lines) ? o.lines : []).map(l => clean(l?.spoken, 400)).filter(Boolean) }))
+        const again = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft)을 점검했더니 draft.rewrite의 안에서 다음이 걸렸습니다: ${found.join(' / ')}. draft.rewrite의 안만 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다. draft.keep의 안은 점검을 통과해 그대로 쓰는 안이므로 다시 쓰지 않고, 새로 쓰는 안은 그 안들과 첫 문장 유형과 전개가 겹치지 않게 합니다. options에는 새로 쓴 안만 draft.rewrite와 같은 순서로 담습니다.${fix}`,
+          { ...input, draft: { rewrite: hit.map(i => drafts[i]), keep: drafts.filter((_, i) => !hit.includes(i)) } }, schema, shared)
+        const got = Array.isArray(again?.options) ? again.options : []
+        // The answer holds exactly the versions asked for: they take their places. Every version written anew is a full
+        // rewrite already. Anything else falls to the full rewrite below.
+        if (got.length === hit.length) {
+          raw = { ...raw, check: again.check, options: raw.options.map((o, i) => hit.includes(i) ? got[hit.indexOf(i)] : o), placeholders: [...new Set([...list(raw.placeholders, 120, 12), ...list(again.placeholders, 120, 12)])] }
+          continue
+        }
+        if (got.length === raw.options.length) { raw = again; continue }
+      }
       raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안을 점검했더니 다음이 걸렸습니다: ${found.join(' / ')}. ${stage === 'thumbnail' ? '이 단계의 쓰는 기준' : stage === 'script' ? '이 단계의 기준과 원칙 7' : '원칙 7'}을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다.${fix}`, input, schema, shared)
     }
     if (best && tried.length) raw = tried.reduce((keep, t) => t.findings <= keep.findings ? t : keep).raw

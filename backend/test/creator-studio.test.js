@@ -718,6 +718,42 @@ test('a script line that tells the viewer nothing new is named by an independent
   assert.equal(value.options[0].lines[1].spoken, '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다')
 })
 
+test('only the script version a finding points at is written again; the versions that passed are kept as they are', async () => {
+  const db = fakeDb()
+  const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
+  const option = (label, body) => ({ label, why: 'w', lines: [line('hook', `${label} 안의 첫 문장입니다`), line('body', body), line('cta', `${label} 안의 마무리입니다`)] })
+  const answer = options => ({ questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options, placeholders: [] })
+  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
+    thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: '부업을 시작한 사람', promise: '꾸준히 버는 사람들이 실제로 하는 일' } }, placeholders: [] }
+  const first = [option('가', '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다'), option('나', '꾸준히 하려면 규칙을 지키는 것이 중요합니다'), option('다', '올린 지 하루 뒤에 저장 수부터 확인합니다')]
+  const run = async (weak, rewrites) => {
+    const calls = []
+    const deps = { db, makeProviders: () => ({ json: async (op, instructions, input) => { calls.push({ op, instructions, input })
+      if (op === 'studio-script-content') return { weak }
+      const n = calls.filter(c => c.op === 'studio-script').length
+      return n === 1 ? answer(first) : answer(rewrites[n - 2]) } }) }
+    const { value } = await generateStage(deps, session, 'script')
+    return { calls, writes: calls.filter(c => c.op === 'studio-script'), value }
+  }
+  const fixed = option('나', '매주 월요일 아침에 지난주 영상 세 개의 첫 3초를 다시 봅니다')
+  const one = await run([{ line: '꾸준히 하려면 규칙을 지키는 것이 중요합니다', why: '태도만 말함' }], [[fixed]])
+  assert.equal(one.writes.length, 2)
+  assert.match(one.writes[1].instructions, /draft\.rewrite의 안만/)
+  assert.deepEqual(one.writes[1].input.draft.rewrite.map(o => o.label), ['나'], 'the version holding the weak line')
+  assert.deepEqual(one.writes[1].input.draft.keep.map(o => o.label), ['가', '다'], 'the others go along so the new one differs from them')
+  assert.deepEqual(one.value.options.map(o => o.lines[1].spoken), [first[0].lines[1].spoken, fixed.lines[1].spoken, first[2].lines[1].spoken], 'the new version takes its place; the others are untouched')
+  // A finding that quotes no line of any version cannot be placed, so every version is written again as before.
+  const all = [option('가', '새 가'), option('나', '새 나'), option('다', '새 다')]
+  const loose = await run([{ line: '어디에도 없는 문장을 가리킵니다', why: '약함' }], [all])
+  assert.equal(loose.writes.length, 2)
+  assert.ok(!('draft' in loose.writes[1].input), 'the full rewrite')
+  assert.deepEqual(loose.value.options.map(o => o.lines[1].spoken), ['새 가', '새 나', '새 다'])
+  // An answer that does not hold exactly the versions asked for is not fitted in by guesswork.
+  const odd = await run([{ line: '꾸준히 하려면 규칙을 지키는 것이 중요합니다', why: '태도만 말함' }], [[fixed, option('다', '덤')], all])
+  assert.equal(odd.writes.length, 3, 'the partial answer is dropped and every version is written again')
+  assert.deepEqual(odd.value.options.map(o => o.lines[1].spoken), ['새 가', '새 나', '새 다'])
+})
+
 test('when the extra reads fail, the plan goes on as before: an answer is filed as an answer and the script is kept', async () => {
   const db = fakeDb()
   db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'script', brief: 'b', topic: { title: 't', facts: [], askedStages: ['script'] }, job_status: 'idle', placeholders: [],
