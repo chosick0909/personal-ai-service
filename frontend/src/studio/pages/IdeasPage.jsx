@@ -56,10 +56,11 @@ function SavedTopic({ item, onPlan, onRemove, onMemo }) {
 const LAST_THREAD = 'hk:ideas:thread'
 const lastThread = { get: () => { try { return sessionStorage.getItem(LAST_THREAD) } catch { return null } },
   set: id => { try { id ? sessionStorage.setItem(LAST_THREAD, id) : sessionStorage.removeItem(LAST_THREAD) } catch { /* nothing to remember */ } } }
-const ANSWER_WAIT_MS = 8 * 60000
+const answerWait = features => (features?.macPlan ? 25 : 8) * 60000
 
 export default function IdeasPage({ threadId: initialThread }) {
-  const { go, toast } = useStudio()
+  const { go, toast, features } = useStudio()
+  const ANSWER_WAIT_MS = answerWait(features)
   const [threads, setThreads] = useState([])
   const [saved, setSaved] = useState([])
   const [threadId, setThreadId] = useState(() => initialThread || lastThread.get() || null)
@@ -86,7 +87,7 @@ export default function IdeasPage({ threadId: initialThread }) {
       if (reply) { if (reply.meta?.failed) toast({ kind: 'failed', title: '훅ai가 답하지 못했어요', body: '같은 말을 한 번만 다시 보내주세요.' }); break }
       if (Date.now() > until) { toast({ kind: 'failed', title: '답이 늦어지고 있어요', body: '잠시 뒤 다시 열면 답이 보일 거예요.' }); break }
     }
-  }, [toast])
+  }, [toast, ANSWER_WAIT_MS])
   useEffect(() => () => { waiting.current = null }, [])
   useEffect(() => {
     lastThread.set(threadId)

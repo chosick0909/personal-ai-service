@@ -6,6 +6,7 @@ import { fieldKnowledge } from './knowledge.js'
 import { researchTopic } from './research.js'
 import { trendingFor, CHIP_RULE } from './engine.js'
 import { reelScopeFor } from '../access.js'
+import { planWait } from './plan-desk.js'
 
 // 주제 찾기: a conversation with 훅ai only about finding the topic, before any plan exists. A good plan starts from a
 // topic concrete enough to film, so 훅ai draws out what the student has, uses what it knows about the field, recent
@@ -72,7 +73,7 @@ async function withThumbnails(db, rows) {
 
 export async function ideaReply(deps, thread, messages, text) {
   const { db } = deps
-  const providers = deps.makeProviders(AbortSignal.timeout(480000))
+  const providers = deps.makeProviders(planWait(thread.user_id, 480000), thread.user_id)
   const [style, made, saved] = await Promise.all([
     query(db.from('studio_styles').select('card').eq('user_id', thread.user_id).maybeSingle()).catch(() => null),
     query(db.from('studio_topics').select('topic').eq('user_id', thread.user_id).order('created_at', { ascending: false }).limit(10)).catch(() => []),

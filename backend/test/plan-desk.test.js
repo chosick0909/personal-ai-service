@@ -36,7 +36,7 @@ test('the Mac gets the API’s own instructions whole, behind the guide', () => 
   assert.equal(macSystem('studio-script', '지시', null, SCHEMA).includes('참고 자료'), false)
   assert.ok(macSystem('studio-topic', '지시', null, SCHEMA).startsWith(PLAN_GUIDE))
   assert.ok(macSystem('studio-script-check', '지시', null, SCHEMA).startsWith('지시\n'), 'a check of a finished draft is asked as the API asks it')
-  assert.equal(effortFor('studio-topic'), 'high'); assert.equal(effortFor('studio-script-read'), 'high'); assert.equal(effortFor('studio-script'), 'xhigh'); assert.equal(effortFor('studio-revise'), 'xhigh')
+  assert.equal(effortFor('studio-topic'), 'high'); assert.equal(effortFor('studio-ideas'), 'high', '주제 찾기 is a talk too'); assert.equal(effortFor('studio-script-read'), 'high'); assert.equal(effortFor('studio-script'), 'xhigh'); assert.equal(effortFor('studio-revise'), 'xhigh')
   assert.equal(planWait(JI, 1000) instanceof AbortSignal, true)
 })
 

@@ -37,7 +37,7 @@ const PLAN_SLOTS = process.env.PLAN_SLOTS === undefined ? 6 : Math.max(0, Number
 const PLAN_MINUTES = 18
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HEAVY = new Set(['make', 'revise'])
-const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
+const log = (...a) => console.log(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul' }), ...a)
 
 if (process.argv[2] === 'connect') {
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: false })
