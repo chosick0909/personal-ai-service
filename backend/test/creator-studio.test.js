@@ -132,9 +132,14 @@ test('version A that folds the reference into too few words is caught, and the b
     return { options: [{ label: 'B', why: 'w', lines: [line('b1'), line('b2')] }], placeholders: [] } } })
   const { value } = await generateStage({ db, makeProviders }, session, 'script')
   const writes = calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments)
-  assert.equal(writes.length, 3)
+  assert.equal(writes.length, 2, 'the rewrite carries the whole reference, so a wording note does not buy another rewrite')
   assert.match(writes[1].instructions, /구간의 말이 원문 분량의 절반에 못 미침/)
-  assert.deepEqual(value.options[0].lines.map(l => l.spoken), full.segments.flatMap(g => g.lines.map(l => l.spoken)), 'the last rewrite folded the reference again, so the earlier full draft is kept')
+  assert.deepEqual(value.options[0].lines.map(l => l.spoken), full.segments.flatMap(g => g.lines.map(l => l.spoken)))
+  // a rewrite that still folds the reference gets one more, and the best draft is kept
+  calls.length = 0; drafts.splice(0, 3, thin, thin, full)
+  const again = await generateStage({ db, makeProviders }, session, 'script')
+  assert.equal(calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments).length, 3)
+  assert.deepEqual(again.value.options[0].lines.map(l => l.spoken), full.segments.flatMap(g => g.lines.map(l => l.spoken)))
 })
 
 test('version A that runs past the reference length is not written again for its length alone, and is told its length when another read sends it back', async () => {

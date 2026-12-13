@@ -320,7 +320,10 @@ const storyTemplates = () => STORY_TEMPLATES.map(t => ({ title: t.title, when: t
 // What a rewrite cannot mend is kept out of it: with the picks left to 훅ai, the writer noted on all three versions that
 // "the verdicts are other buyers', not the speaker's", and all three were written again to the same end. It goes to the
 // student as a thing to fill in before filming.
-const SWIPE_CHECK = '다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. 넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다. 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아서 생긴 아쉬움은 다시 써도 없앨 수 없으므로 check.swipeRisks에 적지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.'
+// A risk is something a rewrite of the script can remove.  Version A's own check listed "캡션 첫 줄에 기준을 적어 주세요"
+// and "멈춰 서는 뒷모습을 짧게 넣어 주세요" as risks, and each sent the whole version back to be written again.
+const SCRIPT_RISKS_ONLY = 'check.swipeRisks에는 대본의 말을 고쳐야만 없앨 수 있는 것만 적습니다. 화면·편집·캡션에서 할 일(어떤 장면을 넣을지, 캡션에 무엇을 적을지)과, 레퍼런스의 흐름을 따르느라 일부러 그렇게 둔 것(밝히지 않고 미뤄 둔 답)은 대본의 문제가 아니므로 적지 않습니다.'
+const SWIPE_CHECK = `다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. 넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다. ${SCRIPT_RISKS_ONLY} 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아서 생긴 아쉬움은 다시 써도 없앨 수 없으므로 check.swipeRisks에 적지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.`
 // Students keep reshaping the script in chat after the topic and cover were picked, so the script can end up telling
 // another story than the topic. Stages after the script follow what the video will actually say.
 const SCRIPT_IS_FINAL = `대본(script)은 수강생이 마지막으로 다듬어 확정한 영상의 실제 내용입니다. 주제(topic)·brief·썸네일·첫 문장이 대본과 다른 소재나 다른 이야기를 하고 있으면, 대본을 고치는 동안 방향이 바뀐 것이니 대본을 따르고, 대본에 없는 앞 단계의 소재·약속은 가져오지 않습니다.`
@@ -349,6 +352,7 @@ const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 �
 - 첫 문장(part hook)은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다. 썸네일 제목(visualHook)은 첫 문장이 아닙니다.
 - 레퍼런스의 소재·사실·수치·화자 정보는 가져오지 않습니다(원칙 6). 어떤 구간이 수강생만 줄 수 있는 재료(다룰 사례, 결과 수치, 화자의 경험·경력 등)를 요구하는데 brief·topic.facts·answers·attachments에 없으면, 그 재료는 이 안이 성립하는 데 꼭 필요한 사실이므로 질문할 수 있을 때 가장 먼저 묻습니다(다른 세부보다 이 재료가 먼저). 묻지 않을 때도 그 구간을 빼거나 다른 일로 바꾸지 않습니다. research의 공개 사실로 같은 일을 해낼 수 있으면 채우고, 없으면 화자 본인만 아는 자리를 [대괄호] 빈칸으로 남겨 placeholders에 적습니다. 지어낸 사실보다 빈칸이 낫습니다. 빈칸은 화자 본인만 아는 사실(본인의 사례·수치·경력)에만 쓰고, 이번 소재·research로 쓸 수 있는 자리와 문장의 표현은 빈칸으로 두지 않고 직접 씁니다. 빈칸 안에는 채울 내용을 10자 안팎의 짧은 이름으로 적고, 빈칸이 든 문장은 빈칸에 어떤 말이 들어가도 조사·어미가 맞게 읽히도록 씁니다.
 - 대본에는 영상에서 실제로 할 말만 씁니다. 레퍼런스나 대본을 만드는 과정에 대한 말(무엇이 들어가면 더 좋다 등)은 넣지 않습니다.
+- check: ${SCRIPT_RISKS_ONLY}
 - 레퍼런스의 장치가 일반적인 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. 다만 모든 문장은 따로 떼어 읽어도 말이 되어야 하고(원칙 9), 수강생의 말투(voice)로 씁니다.
 - 다 쓴 뒤 화자가 카메라 앞에서 처음부터 끝까지 이어서 말한다고 생각하고 소리 내어 읽습니다. 앞 줄에서 다음 줄로 이야기가 끊기는 곳, 이 화자가 자기 이야기를 할 때 쓰지 않을 말, 조사·어미가 맞지 않는 곳, 같은 말의 반복을 찾아, 구간의 일과 장치는 지키면서 고친 최종본을 냅니다.
 - why: 이 안이 어떤 시청자에게 맞는지 한 줄.`
@@ -391,7 +395,7 @@ ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
 ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 ${PROVEN_NOTE}
 - label은 그 안의 전개 방식을 짧게(1안은 "레퍼런스 공식 그대로"), why는 어떤 시청자에게 맞는지 한 줄.
-- lines: part는 hook/body/cta, spoken은 말할 문장(짧고 구어체), onScreen은 그 구간 자막, seconds는 구간 길이.
+- lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막, seconds는 구간 길이.
 - ${LENGTH_RULE}
 - 마무리는 레퍼런스의 마무리 장치를 옮기거나(1안), 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
 ${SWIPE_CHECK} 1안을 고칠 때는 구간의 순서와 일은 그대로 두고 그 자리의 말만 고칩니다.`,
@@ -471,14 +475,14 @@ async function awkwardLines(providers, raw) {
 // An independent read of what the scripts actually say: a script can keep a reference's flow line for line and still
 // fill it with things the viewer already knows or with side information. The writer does not judge its own substance well.
 const contentCheckSchema = obj({ weak: arr(obj({ line: str, why: str })) })
-async function weakContent(providers, session, scripts, field = null) {
+async function weakContent(providers, session, scripts, field = null, { followsReference = false } = {}) {
   const texts = scripts.map(lines => lines.map(l => clean(l?.spoken, 400)).filter(Boolean)).filter(lines => lines.length)
   if (!texts.length) return []
   // What the student answered with "알아서" or "모름" (answerAsk writes these onto the topic's facts).
   const notGiven = (session.topic?.facts || []).filter(f => /훅ai 재량|수강생이 모름/.test(String(f))).map(f => clean(f, 160)).slice(0, 6)
   const result = await providers.json('studio-script-content', `릴스 대본을 이 영상의 시청자 입장에서 읽고 내용의 값을 봅니다. topic은 영상의 주제, promise는 영상이 시청자에게 약속한 것, audience는 시청자, fieldAudience는 이 분야 시청자가 누구이고 무엇을 원하고 걱정하는지입니다(corrections가 있으면 수강생이 바로잡은 뜻이 먼저). 기준: ${CONTENT_PRINCIPLE}
-대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, 답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
-    { topic: session.topic?.title, promise: session.thumbnail?.plan?.promise || session.topic?.promise || '', audience: session.thumbnail?.plan?.reader || session.topic?.audience || '', fieldAudience: field?.audience || '', ...correctionsContext(session), ...(notGiven.length ? { notGiven } : {}), scripts: texts }, [], contentCheckSchema).catch(() => null)
+대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, 답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. followsReference가 true면 이 대본은 터진 레퍼런스의 흐름을 따른 안입니다: 레퍼런스가 영상 안에서 밝히지 않고 영상 밖(캡션 등)으로 넘긴 답은 이 대본도 일부러 밝히지 않으므로, 답이나 따라 할 기준이 영상 안에 없다는 것은 약한 이유로 삼지 않고, 밝히지 않는 채로도 각 줄이 이번 소재의 구체적인 사실을 말하는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
+    { topic: session.topic?.title, promise: session.thumbnail?.plan?.promise || session.topic?.promise || '', audience: session.thumbnail?.plan?.reader || session.topic?.audience || '', fieldAudience: field?.audience || '', ...correctionsContext(session), ...(notGiven.length ? { notGiven } : {}), ...(followsReference ? { followsReference: true } : {}), scripts: texts }, [], contentCheckSchema).catch(() => null)
   return (Array.isArray(result?.weak) ? result.weak : []).map(m => ({ line: clean(m?.line, 160), why: clean(m?.why, 160) })).filter(m => m.line && m.why).slice(0, 8)
     .map(m => `알맹이가 약한 줄 "${m.line}": ${m.why}`)
 }
@@ -502,7 +506,7 @@ const draftVersions = raw => Array.isArray(raw?.options)
   ? raw.options.map(o => ({ label: clean(o?.label, 40), lines: (Array.isArray(o?.lines) ? o.lines : []).map(l => clean(l?.spoken, 400)).filter(Boolean) }))
   : [{ label: '레퍼런스 공식 그대로', lines: segmentList(raw).flatMap(g => g.lines).map(l => clean(l?.spoken, 400)).filter(Boolean) }]
 const WEAK_FIX = ' 알맹이가 약한 줄은 그 자리가 하는 일과 장치는 그대로 두고, 이 시청자가 몰랐거나 자기 얘기라고 느낄 구체적인 내용(눈에 보이는 행동·장면·숫자, 대부분이 하는 것과의 차이)으로 바꿔 채웁니다. 설명을 덧붙이는 것이 아니라 내용을 바꾸는 것이므로 그 줄과 전체의 분량은 늘리지 않습니다. 구체적으로 쓰려고 수강생이 주지 않은 경험·수치·사실을 지어내지 않습니다(원칙 2).'
-const STRUCTURAL_GAP = /^(레퍼런스의 이 문장이 들어간 구간이 없음|구간의 말이 원문 분량의 절반에 못 미침|전체 분량이 레퍼런스보다 김)/
+const STRUCTURAL_GAP = /^(레퍼런스의 이 문장이 들어간 구간이 없음|구간의 말이 원문 분량의 절반에 못 미침)/
 // Segments whose script says far less than the reference segment did: the job of the lines left out is not done.
 // (A writer free to merge sentences tended to fold the reference's last part into one short line.)
 export function thinSegments(raw) {
@@ -545,7 +549,7 @@ export async function generateStage(deps, session, stage) {
   const context = stage === 'thumbnail' ? { ...sessionContext(session, resolved, knowledge), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db) } : sessionContext(session, resolved, knowledge)
   const asking = mayAsk(session)
   // One draft: questions first when 훅ai may still ask, then one rewrite for whatever the checks found (gaps: checks done in code).
-  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false } = {}) => {
+  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false } = {}) => {
     const input = { ...context, ...extra }
     let raw = await providersJson(providers, `studio-${stage}`, ask ? prompt : `${prompt}\n${NO_QUESTIONS}`, input, schema, shared)
     let asks = parseAsks(raw)
@@ -562,8 +566,12 @@ export async function generateStage(deps, session, stage) {
     const tried = []
     // 점검 전 초안: each draft the reads sent back, what they found in it and which versions were written again.
     const reviews = []
-    for (let round = 0; round <= rounds; round++) {
-      if (round === rounds && !best) break
+    // deep: one rewrite more than the rounds allow, only for a draft still missing part of its reference.  (Version A
+    // was given two rewrites for anything at all: the reads always find something, so every script took all three
+    // writes, six minutes and more, and the third did not mend what the second had not.)
+    let limit = rounds
+    for (let round = 0; round <= limit; round++) {
+      if (round === limit && !best) break
       const found = raw.check ? [...list(raw.check.referenceTraces, 80, 6), ...list(raw.check.unprovidedFacts, 80, 6), ...(stage === 'script' ? list(raw.check.swipeRisks, 120, 6).map(r => `시청자가 넘길 줄: ${r}`) : [])] : []
       found.push(...await gaps(raw))
       // Grounding: a cover may only lean on words the student actually wrote. A "quote" that is not in their text
@@ -571,7 +579,8 @@ export async function generateStage(deps, session, stage) {
       if (stage === 'thumbnail') found.push(...ungroundedQuotes(session, [...(raw.plan?.quotes || []), ...(raw.plan?.terms || []).map(t => t?.word)]).map(q => `원문에 없는 구절을 원문처럼 인용함: "${q}"`))
       // A draft missing part of the reference (found in code) is worse than any number of wording notes.
       tried.push({ raw, findings: found.reduce((n, f) => n + (STRUCTURAL_GAP.test(f) ? 10 : 1), 0) })
-      if (!found.length || round === rounds) break
+      if (deep && round === rounds && limit === rounds && found.some(f => STRUCTURAL_GAP.test(f))) limit += 1
+      if (!found.length || round === limit) break
       // Script versions: only the versions a finding points at are written again. The others passed the same reads, so
       // writing all of them anew took the time twice and could lose a version that was already good.
       const hit = stage === 'script' ? flaggedOptions(raw, found) : null
@@ -609,14 +618,14 @@ export async function generateStage(deps, session, stage) {
     const gaps = async raw => {
       const missing = [...uncoveredSentences(sentences, raw).map(line => `레퍼런스의 이 문장이 들어간 구간이 없음: "${line}"`), ...thinSegments(raw)]
       if (missing.length) return missing
-      const [changed, awkward, weak] = await Promise.all([changedSegments(providers, raw), awkwardLines(providers, raw), weakContent(providers, session, [segmentList(raw).flatMap(g => g.lines)], knowledge.fieldKnowledge)])
+      const [changed, awkward, weak] = await Promise.all([changedSegments(providers, raw), awkwardLines(providers, raw), weakContent(providers, session, [segmentList(raw).flatMap(g => g.lines)], knowledge.fieldKnowledge, { followsReference: true })])
       const reads = [...changed.map(m => `구간 "${m.source}" → "${m.spoken}": ${m.why}`), ...awkward.map(m => `어색한 줄 "${m.line}": ${m.why}`), ...weak]
       // A draft whose flow and content hold is not written again for running long; one being written again anyway is told.
       return reads.length ? [...reads, ...longScript(raw)] : []
     }
     // B and C do not wait for A: they are told to differ from the reference's shape, which A keeps.
     const [a, others] = await Promise.all([
-      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 2, best: true,
+      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 1, deep: true, best: true,
         fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX }),
       draft(`${stagePrompts.script}\n${OTHER_VERSIONS}`, stageSchemas.script, {}, { ask: false, gaps: optionsContent, fix: WEAK_FIX }),
     ])

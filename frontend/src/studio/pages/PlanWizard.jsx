@@ -38,7 +38,8 @@ const optionTitle = label => String(label || '').replace(/^\s*[0-9A-Za-z]\s*안\
 // ---------- chat ----------
 const STAGE_NAME = { thumbnail: '썸네일 카피', hook: '첫 문장', script: '대본', filming: '촬영·편집', caption: '캡션' }
 // A 촬영·편집 revision replaces the whole plan, so its preview shows only what would be different: the scenes and the
-// setting lines that change, old → new.
+// setting lines that change, as they will read. (The plan it replaces is on the screen beside the chat; old and new
+// together made a card of twenty long rows.)
 const FILMING_LINES = [['장소', f => f.location], ['준비물', f => (f.props || []).join(', ')], ['카메라', f => f.camera], ['조명', f => f.lighting], ['편집 방향', f => f.editing],
   ['자막 스타일', f => f.editingPlan?.subtitleStyle], ['컷·템포', f => f.editingPlan?.cuts], ['전환', f => f.editingPlan?.transitions], ['효과', f => f.editingPlan?.effects], ['사운드', f => f.editingPlan?.sound],
   ['촬영 전 체크', f => (f.checklist || []).join('\n')], ['편집 체크', f => (f.editingPlan?.checklist || []).join('\n')]]
@@ -50,7 +51,7 @@ function FilmingProposal({ proposal, session, applied, onApply }) {
   const rows = [...scenes, ...gone, ...FILMING_LINES.map(([label, read]) => ({ label, before: read(now) || '', after: read(next) || '' }))].filter(r => r.before !== r.after)
   return <div className="st-proposal">
     <strong>촬영·편집 수정안 · {proposal.summary || '미리보기'}</strong>
-    <div className="st-proposal-card st-diff">{rows.length ? rows.map(r => <div key={r.label} className="is-changed" style={{ whiteSpace: 'pre-wrap' }}><em className="st-muted st-small" style={{ fontStyle: 'normal' }}>{r.label}</em>{r.before && <s>{r.before}</s>}{r.after ? <span>{r.after}</span> : <span className="st-muted st-small">삭제</span>}</div>)
+    <div className="st-proposal-card st-diff" style={{ maxHeight: 360, overflowY: 'auto' }}>{rows.length ? rows.map(r => <div key={r.label} style={{ whiteSpace: 'pre-wrap' }}><em className="st-muted st-small" style={{ fontStyle: 'normal' }}>{r.label}</em>{r.after ? <span>{r.after}</span> : <span className="st-muted st-small">빠져요</span>}</div>)
       : <div>지금 기획과 달라진 곳이 없어요.</div>}</div>
     <div className="st-row">{applied ? <span className="st-pill st-pill-green"><Check size={14} /> 적용됨</span> : rows.length > 0 && <button type="button" className="st-btn st-btn-primary st-btn-sm" onClick={onApply}><Check size={16} />이 수정 적용</button>}
       {!applied && rows.length > 0 && <span className="st-muted st-small">적용하면 아래 촬영·편집 기획이 이 내용으로 바뀌어요</span>}</div>
