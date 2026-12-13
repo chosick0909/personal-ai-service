@@ -907,3 +907,14 @@ test('what a reference never tells stays untold in version A: the writer, the se
   await generateStage({ db, makeProviders }, { ...session, script: value }, 'caption')
   assert.match(calls.find(c => c.op === 'studio-caption').instructions, /대본이 미뤄 둔 답을 수강생의 사실과 research로 빠짐없이 적고/)
 })
+
+test('a finding that quotes a phrase from inside a line, or names its versions, sends back only those versions', async () => {
+  const { flaggedOptions } = await import('../src/creator-tools/studio/engine.js')
+  const option = (...spoken) => ({ lines: spoken.map(s => ({ spoken: s })) })
+  const raw = { options: [option('아침에 잔금 보내기 전, 등기부등본부터 다시 떼 보세요.', '이상 없으면 잔금은 집주인 이름 계좌로.'), option('다들 신고하는 순간부터 지켜진다고 생각하죠.', '이삿날 당일에 대출이 잡히면, 은행이 나보다 앞설 수 있어요.'), option('작년의 저한테 쪽지를 줄 수 있다면요.', '확정일자만으로는 부족해요.')] }
+  assert.deepEqual(flaggedOptions(raw, ['알맹이가 약한 줄 "이상 없으면 잔금은 집주인 이름 계좌로.": 이미 아는 말']), [0])
+  assert.deepEqual(flaggedOptions(raw, ["'은행이 나보다 앞설 수 있어요'는 조사 자료에 그대로 나오지 않아요"]), [1], 'a phrase from the middle of a line')
+  assert.deepEqual(flaggedOptions(raw, ['2안·3안의 대출 이야기는 조사 자료에 없어요']), [1, 2], 'versions named by number')
+  assert.equal(flaggedOptions(raw, ['전체적으로 말이 길어요']), null, 'a finding about no version in particular is about all of them')
+  assert.equal(flaggedOptions(raw, ['1안, 2안, 3안 모두 같은 말로 끝나요']), null)
+})

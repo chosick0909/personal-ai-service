@@ -330,7 +330,7 @@ const SCRIPT_IS_FINAL = `대본(script)은 수강생이 마지막으로 다듬�
 // A student who leaves the picks to 훅ai ("알아서") still gets a reel with real names in it: told only to write "without
 // that fact", the first draft named nothing ("이것들은 없어지면 또 살 거예요"), the read sent every version back,
 // and the names found by the research went in on the rewrite.
-export const ASK_RULE = `질문 규칙: 없으면 이 영상이 성립하지 않는 사실(영상이 바로 그것에 대한 대상의 이름, 영상의 중심이 되는 경험이나 수치)이 topic.facts, brief, attachments, answers 어디에도 없을 때만 questions에 담아 먼저 묻습니다. brief의 핵심 구절에 누가 하는 일인지가 적혀 있지 않으면 그 자리에 화자를 넣은 뜻과 시청자를 넣은 뜻을 각각 만들어 보고, 둘 다 말이 되면서 서로 다른 영상이 되면 두 가지 뜻으로 읽히는 것입니다. brief의 핵심 구절이 이렇게 서로 다른 영상이 되는 두 가지 뜻으로 읽히고(누가 하는 일인지, 누구에게 무엇을 말하려는지가 갈림) corrections로도 정해지지 않았으면 그것을 가장 먼저 묻고, chips에 각 뜻을 수강생 입장의 한 문장으로 적습니다. 이 화자가 무엇을 꼽느냐가 곧 내용이 되는 영상(누가 말해도 같은 사실을 전하는 영상이 아니라, 화자의 노하우·관찰·경험·생각에서 알맹이가 나오는 영상)인데 알맹이가 될 내용이 하나도 주어지지 않았으면 그것도 묻고, 이때 chips에는 수강생이 '맞아, 이거야' 하고 고를 수 있는 구체적인 알맹이 후보를 서로 다르게 적습니다. 질문은 최대 2개, 한 번에 답할 수 있게 구체적으로. key는 짧은 식별자. chips는 바로 누를 수 있는 답 2~3개이며 그중 하나는 반드시 "알아서 해주세요"입니다. ${CHIP_RULE} questions가 있으면 다른 항목은 전부 빈 값([] 또는 "")으로 둡니다. 그 밖의 세부(표현, 장면, 말투, 길이 등)는 묻지 말고 훅ai가 정합니다. "모름/없음/알아서/훅ai 재량"으로 답한 사실은 다시 묻지 않고, 그 사실 없이도 성립하게 씁니다. 수강생이 맡긴 것이 영상의 알맹이가 될 대상(화자가 무엇을 꼽는지)이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다: research에 있는 실제 대상 가운데 주제에 맞는 것을 훅ai가 골라 이름으로 말하고, 그 대상에 대해 research에서 확인된 사실과 다른 사람들의 후기로 그 자리를 채웁니다. 화자가 직접 겪어야만 말할 수 있는 것(써 본 결과, 화자가 내린 판정)은 지어내지 않고, 시청자가 그 대상을 두고 직접 확인할 수 있는 기준이나 장면으로 바꿔 말합니다. research에도 쓸 대상이 없을 때만 대상 없이 성립하게 씁니다. placeholders는 단계 규칙이 빈칸을 허락한 경우에만 채웁니다.`
+export const ASK_RULE = `질문 규칙: 없으면 이 영상이 성립하지 않는 사실(영상이 바로 그것에 대한 대상의 이름, 영상의 중심이 되는 경험이나 수치)이 topic.facts, brief, attachments, answers 어디에도 없을 때만 questions에 담아 먼저 묻습니다. brief의 핵심 구절에 누가 하는 일인지가 적혀 있지 않으면 그 자리에 화자를 넣은 뜻과 시청자를 넣은 뜻을 각각 만들어 보고, 둘 다 말이 되면서 서로 다른 영상이 되면 두 가지 뜻으로 읽히는 것입니다. brief의 핵심 구절이 이렇게 서로 다른 영상이 되는 두 가지 뜻으로 읽히고(누가 하는 일인지, 누구에게 무엇을 말하려는지가 갈림) corrections로도 정해지지 않았으면 그것을 가장 먼저 묻고, chips에 각 뜻을 수강생 입장의 한 문장으로 적습니다. 이 화자가 무엇을 꼽느냐가 곧 내용이 되는 영상(누가 말해도 같은 사실을 전하는 영상이 아니라, 화자의 노하우·관찰·경험·생각에서 알맹이가 나오는 영상)인데 알맹이가 될 내용이 하나도 주어지지 않았으면 그것도 묻고, 이때 chips에는 수강생이 '맞아, 이거야' 하고 고를 수 있는 구체적인 알맹이 후보를 서로 다르게 적습니다. brief에 '이 주제를 찍으려면 필요하다고 훅ai가 적어 둔 것'이 있으면 그것은 주제를 잡을 때 이 영상에 필요하다고 본, 수강생에게 아직 받지 않은 재료입니다. 그 가운데 화자 본인만 말할 수 있고 영상의 알맹이가 될 것(겪은 일, 그때의 결과, 수치)이 brief·topic.facts·answers 어디에도 없으면, 수강생이 자기 이야기로 만들려던 영상에서 그 이야기가 빠지는 것이므로 그것을 먼저 묻습니다(가장 값진 것부터). 화면에 쓸 자료(녹화, 사진, 소품, 장면)는 묻지 않습니다. 질문은 최대 2개, 한 번에 답할 수 있게 구체적으로. key는 짧은 식별자. chips는 바로 누를 수 있는 답 2~3개이며 그중 하나는 반드시 "알아서 해주세요"입니다. ${CHIP_RULE} questions가 있으면 다른 항목은 전부 빈 값([] 또는 "")으로 둡니다. 그 밖의 세부(표현, 장면, 말투, 길이 등)는 묻지 말고 훅ai가 정합니다. "모름/없음/알아서/훅ai 재량"으로 답한 사실은 다시 묻지 않고, 그 사실 없이도 성립하게 씁니다. 수강생이 맡긴 것이 영상의 알맹이가 될 대상(화자가 무엇을 꼽는지)이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다: research에 있는 실제 대상 가운데 주제에 맞는 것을 훅ai가 골라 이름으로 말하고, 그 대상에 대해 research에서 확인된 사실과 다른 사람들의 후기로 그 자리를 채웁니다. 화자가 직접 겪어야만 말할 수 있는 것(써 본 결과, 화자가 내린 판정)은 지어내지 않고, 시청자가 그 대상을 두고 직접 확인할 수 있는 기준이나 장면으로 바꿔 말합니다. research에도 쓸 대상이 없을 때만 대상 없이 성립하게 씁니다. placeholders는 단계 규칙이 빈칸을 허락한 경우에만 채웁니다.`
 // After one round of questions (or once the student says "알아서"), 훅ai drafts with what it has: a quick draft the student can revise beats another question.
 export const NO_QUESTIONS = `이번에는 질문하지 않습니다(questions는 빈 배열). 이미 한 번 물었거나 수강생이 훅ai에게 맡겼습니다. 주어진 사실만으로 반드시 완성된 안을 냅니다.`
 
@@ -492,10 +492,16 @@ export function flaggedOptions(raw, found) {
   const options = Array.isArray(raw?.options) ? raw.options : []
   if (options.length < 2 || !found.length) return null
   const starts = options.map(o => (Array.isArray(o?.lines) ? o.lines : []).map(l => squash(l?.spoken)).filter(t => t.length >= 6).map(t => t.slice(0, 30)))
+  const whole = options.map(o => squash((Array.isArray(o?.lines) ? o.lines : []).map(l => l?.spoken).join('')))
   const hit = new Set()
   for (const finding of found) {
     const said = squash(finding)
-    const at = starts.flatMap((lines, i) => lines.some(t => said.includes(t)) ? [i] : [])
+    let at = starts.flatMap((lines, i) => lines.some(t => said.includes(t)) ? [i] : [])
+    // The writer's own notes quote a phrase from inside a line, or name their versions ("2안·3안의 …"): two notes like
+    // that about single lines had all three versions written again, and a version that had passed was lost with them.
+    if (!at.length) { const quoted = [...String(finding).matchAll(/["'“‘]([^"'“”‘’]{6,})["'”’]/g)].map(m => squash(m[1]).slice(0, 16)).filter(q => q.length >= 6)
+      at = whole.flatMap((text, i) => quoted.some(q => text.includes(q)) ? [i] : []) }
+    if (!at.length) at = [...new Set([...String(finding).matchAll(/([1-9])\s*안/g)].map(m => Number(m[1]) - 1))].filter(i => i < options.length)
     if (!at.length) return null
     for (const i of at) hit.add(i)
   }
@@ -572,7 +578,7 @@ export async function generateStage(deps, session, stage) {
     let limit = rounds
     for (let round = 0; round <= limit; round++) {
       if (round === limit && !best) break
-      const found = raw.check ? [...list(raw.check.referenceTraces, 80, 6), ...list(raw.check.unprovidedFacts, 80, 6), ...(stage === 'script' ? list(raw.check.swipeRisks, 120, 6).map(r => `시청자가 넘길 줄: ${r}`) : [])] : []
+      const found = raw.check ? [...list(raw.check.referenceTraces, 200, 6), ...list(raw.check.unprovidedFacts, 200, 6), ...(stage === 'script' ? list(raw.check.swipeRisks, 120, 6).map(r => `시청자가 넘길 줄: ${r}`) : [])] : []
       found.push(...await gaps(raw))
       // Grounding: a cover may only lean on words the student actually wrote. A "quote" that is not in their text
       // means 훅ai re-read a word as something else, so the draft is rewritten from the original words.
