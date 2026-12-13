@@ -63,7 +63,7 @@ export default function PrintView({ sessionId }) {
 
         {cap && <Section n={next()} title="캡션"><div className="pp-caption"><p>{cap.text}</p>{cap.hashtags?.length > 0 && <p className="pp-tags">{cap.hashtags.map(t => `#${t}`).join(' ')}</p>}</div></Section>}
 
-        {s.placeholders?.length > 0 && <Section n={next()} title="촬영 전에 채울 빈칸"><p>{s.placeholders.join(' · ')}</p></Section>}
+        {s.placeholders?.length > 0 && <Section n={next()} title="촬영 전에 채워 주세요"><ul>{s.placeholders.map(p => <li key={p}>{p}</li>)}</ul></Section>}
         {s.memo && <Section n={next()} title="내 메모"><p className="pp-memo">{s.memo}</p></Section>}
       </article>
     </td></tr></tbody></table>
