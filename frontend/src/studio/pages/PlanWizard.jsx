@@ -60,7 +60,10 @@ function FilmingProposal({ proposal, session, applied, onApply }) {
 // A 훅ai revision is previewed against the current version: changed lines show old → new, then 이대로 적용.
 function ProposalPreview({ proposal, session, applied, onApply }) {
   if (proposal.stage === 'filming') return <FilmingProposal proposal={proposal} session={session} applied={applied} onApply={onApply} />
-  const current = proposal.stage === 'script' ? (session.script?.edited || session.script?.options?.[session.script?.chosen ?? 0]?.lines || [])
+  // A script revision names its version when the student pointed at one that is not open (proposal.option).
+  const open = session.script?.chosen ?? 0, at = proposal.stage === 'script' && Number.isInteger(proposal.option) && session.script?.options?.[proposal.option] ? proposal.option : open
+  const versionName = proposal.stage === 'script' && (session.script?.options?.length || 0) > 1 ? ` (${OPTION_NAME[at]})` : ''
+  const current = proposal.stage === 'script' ? ((at === open && session.script?.edited) || session.script?.options?.[at]?.lines || [])
     : proposal.stage === 'caption' ? (session.caption?.edited || session.caption?.options?.[session.caption?.chosen ?? 0])?.text
     : proposal.stage === 'thumbnail' ? (session.thumbnail?.custom || session.thumbnail?.options?.[session.thumbnail?.chosen ?? 0]?.text)
     : (session.hook?.custom || session.hook?.options?.[session.hook?.chosen ?? 0]?.spoken)
@@ -68,7 +71,7 @@ function ProposalPreview({ proposal, session, applied, onApply }) {
   const exists = Boolean(session[proposal.stage])
   const copyText = proposal.lines ? proposal.lines.map(l => l.spoken).join('\n') : [proposal.text, (proposal.hashtags || []).map(t => `#${t}`).join(' ')].filter(Boolean).join('\n\n')
   return <div className="st-proposal">
-    <strong>{STAGE_NAME[proposal.stage]} {exists ? '수정안' : '새로 쓴 안'} · {proposal.summary || '미리보기'}</strong>
+    <strong>{STAGE_NAME[proposal.stage]} {exists ? '수정안' : '새로 쓴 안'}{versionName} · {proposal.summary || '미리보기'}</strong>
     {proposal.lines ? <div className="st-proposal-card st-diff">{proposal.lines.map((l, i) => { const before = current[i]?.spoken; const changed = exists && before !== l.spoken
       return <div key={i} className={changed ? 'is-changed' : ''}>{changed && before && <s>{before}</s>}<span>{l.spoken}</span></div> })}
       {current.length > proposal.lines.length && current.slice(proposal.lines.length).map((l, i) => <div key={`d${i}`} className="is-changed"><s>{l.spoken}</s><span className="st-muted st-small">삭제</span></div>)}</div>

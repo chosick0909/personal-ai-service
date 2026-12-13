@@ -212,7 +212,7 @@ export async function chat(deps, session, messages, text) {
   if (f) return f.revise(deps, session, messages, text)
   // On the finished plan the student says what to change; the request decides which part is revised.
   const stage = session.stage === 'done' ? (/캡션|해시태그/.test(text) ? 'caption' : /썸네일|커버|제목/.test(text) ? 'thumbnail' : 'script') : session.stage
-  const input = { ...sessionContext(session, resolved, await knowledgeFor(deps.db, session)), conversation: recent, userMessage: text }
+  const input = { ...sessionContext(session, resolved, await knowledgeFor(deps.db, session)), ...(stage === 'script' ? scriptVersions(session) : {}), conversation: recent, userMessage: text }
   if (stage === 'filming' && session.filming) return reviseFilming(deps, session, providers, input)
   let raw = await providersJson(providers, 'studio-revise', revisePrompt(stage), input, reviseSchema)
   // The student said 훅ai had misread the reel: later stages read the plan through the corrected meaning.
@@ -221,8 +221,18 @@ export async function chat(deps, session, messages, text) {
   const missed = revision => (revision.proposal?.has && Array.isArray(revision.proposal.requests) ? revision.proposal.requests : []).filter(r => r && r.met === false).map(r => clean(r.condition, 160)).filter(Boolean)
   const misses = missed(raw)
   if (misses.length) raw = await providersJson(providers, 'studio-revise', `${revisePrompt(stage)}\n방금 쓴 결과를 대조했더니 이 조건을 지키지 못했습니다: ${misses.join(' / ')}. 결과를 처음부터 다시 써서 모든 조건을 지키고, 다시 대조합니다.`, input, reviseSchema)
-  const proposal = raw.proposal?.has ? normalizeProposal(stage, raw.proposal) : null
+  const proposal = raw.proposal?.has ? normalizeProposal(stage, raw.proposal, session) : null
   return { content: clean(raw.reply, 800) || '네, 반영했어요.', meta: { chips: chipList(raw.chips, 4), proposal } }
+}
+// The script versions as the student sees them. The chat was given only the version open on the screen, so a student
+// who said "B안이 제일 저 같은데 너무 짧지 않아요?" with A안 open had A안 rewritten and described as if it were B안.
+const VERSION_NAMES = ['A안', 'B안', 'C안', 'D안', 'E안']
+function scriptVersions(session) {
+  const f = session.script, options = Array.isArray(f?.options) ? f.options : []
+  if (options.length < 2) return {}
+  const open = f.chosen ?? 0
+  return { scriptVersions: { viewing: VERSION_NAMES[open], items: options.slice(0, VERSION_NAMES.length).map((o, i) => ({ name: VERSION_NAMES[i], label: clean(o?.label, 80),
+    lines: ((i === open && f.edited) || o?.lines || []).map(l => clean(l?.spoken, 400)).filter(Boolean) })) } }
 }
 
 // Field order is writing order: the revision is written first, then checked against the student's conditions,
@@ -234,13 +244,14 @@ const CORRECTED_TITLE = '바로잡은 말과 수강생이 처음 쓴 글(brief)�
 const readingSchema = obj({ corrected: bool, said: str, title: str, reply: str })
 const reviseSchema = obj({
   reading: obj({ request: str, corrected: bool, said: str, title: str }),
-  proposal: obj({ has: bool, text: str, onScreen: str, lines: arr(obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str, seconds: num })), hashtags: arr(str),
+  proposal: obj({ has: bool, version: str, text: str, onScreen: str, lines: arr(obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str, seconds: num })), hashtags: arr(str),
     requests: arr(obj({ condition: str, evidence: str, met: bool })), summary: str }),
   reply: str, chips: arr(str) })
 const revisePrompt = stage => `지금은 '${({ thumbnail: '썸네일 카피', hook: '첫 문장', script: '대본', filming: '촬영·편집', caption: '캡션' })[stage]}' 단계입니다. 수강생의 요청이나 질문에 답하고, 현재 내용을 고쳐 달라는 요청이면 proposal에 고친 결과를 담습니다.
 쓰는 순서대로 채웁니다.
 - reading: 쓰기 전에 수강생의 말부터 읽습니다. request에 수강생이 이번 말로 바라는 것을 한 문장으로 다시 적습니다(현재 결과의 어느 부분을, 어떻게 되길 바라는지). 수강생의 말을 한 가지 뜻으로 정할 수 없고 뜻에 따라 결과가 달라지면 고치지 않고(proposal.has=false) reply에서 어느 뜻인지 묻고, chips에 각 뜻을 한 문장씩 적습니다. 수강생의 말이 '이 영상이 무엇에 대한 것인지(소재, 화자의 입장, 누구에게 무엇을 말하려는지)를 훅ai가 잘못 이해했다'고 바로잡는 것이면 corrected=true로 하고, said에 바로잡은 뜻을 한 문장으로 적습니다(누가 어떤 입장에서 누구에게 무엇을 말하려는 영상인지 가운데 수강생이 바로잡은 부분). ${CORRECTED_TITLE} 표현·길이·말투·구성을 바꿔 달라는 요청은 바로잡음이 아닙니다(corrected=false, said·title은 빈 값). 바로잡음이면 현재 결과에서 틀린 뜻으로 쓰인 곳을 모두 바로잡은 뜻에 맞게 고칩니다.
 - proposal.has: 고친 결과가 있으면 true. 없으면 false와 빈 값.
+- 대본 단계에 scriptVersions가 있으면 수강생 화면에는 대본이 그 이름(A안·B안·C안)으로 나란히 보이고, viewing이 지금 열어 둔 안입니다. 수강생이 안을 이름으로 가리키면 그 안을 두고 답하고 고치며, 가리키지 않으면 viewing을 고칩니다. proposal.version에 고친 안의 이름을 적고 proposal.lines에는 그 안의 전체 대본을 담습니다(다른 단계에서는 version을 빈 값으로 둡니다). 한 번에 한 안만 고칩니다: reply에서 어느 안을 고쳤는지 이름으로 말하고, 수강생의 요청이 다른 안에도 해당하면 나머지 안은 아직 그대로라는 것을 밝힙니다.
 - 단계별 proposal: 썸네일·첫 문장 → text(고친 문장)와 onScreen(화면 자막). 대본 → lines(전체 대본, part는 hook/body/cta, seconds 포함). 캡션 → text(캡션 본문)와 hashtags(# 없이). 촬영·편집 → text에 조언만.
 - proposal.requests: 다 쓴 결과를 수강생의 요청과 하나씩 대조합니다. 이번 요청과, 대화에서 수강생이 앞서 정해 두어 아직 유효한 조건을 각각 condition으로 적고, 방금 쓴 결과에서 그 조건이 어떻게 드러나는지 evidence에 실제 글자 그대로 옮긴 뒤 met을 판정합니다. 개수·위치·순서·길이·뺄 것·넣을 것처럼 글자로 확인할 수 있는 조건은 세어서 확인하고, 단어에 대한 조건은 그 단어가 다른 말과 붙어 쓰인 경우까지 겉모양 그대로 셉니다.
 - proposal.summary: 결과에서 실제로 바뀐 점 한 줄.
@@ -275,8 +286,9 @@ async function reviseFilming(deps, session, providers, input) {
   return { content: clean(raw.reply, 1200) || (value ? '네, 고쳐 봤어요.' : '네, 알려드릴게요.'), meta: { chips: chipList(raw.chips, 4), proposal: value ? { stage: 'filming', summary: clean(raw.summary, 200), value } : null } }
 }
 
-function normalizeProposal(stage, p) {
-  if (stage === 'script') { const lines = normalizeLines(p.lines); return lines.length >= 2 ? { stage, summary: clean(p.summary, 200), lines } : null }
+function normalizeProposal(stage, p, session = null) {
+  if (stage === 'script') { const lines = normalizeLines(p.lines), option = VERSION_NAMES.indexOf(clean(p.version, 10).replace(/\s/g, ''))
+    return lines.length >= 2 ? { stage, summary: clean(p.summary, 200), lines, ...(option >= 0 && session?.script?.options?.[option] ? { option } : {}) } : null }
   if (stage === 'caption') { const text = clean(p.text, 2200); return text ? { stage, summary: clean(p.summary, 200), text, hashtags: list(p.hashtags, 40, 8).map(t => t.replace(/^#+/, '')) } : null }
   if (stage === 'thumbnail') { const text = clean(p.text, 200); return text ? { stage, summary: clean(p.summary, 200), text, onScreen: clean(p.onScreen, 40) } : null }
   return null
@@ -330,7 +342,7 @@ const SCRIPT_IS_FINAL = `대본(script)은 수강생이 마지막으로 다듬�
 // A student who leaves the picks to 훅ai ("알아서") still gets a reel with real names in it: told only to write "without
 // that fact", the first draft named nothing ("이것들은 없어지면 또 살 거예요"), the read sent every version back,
 // and the names found by the research went in on the rewrite.
-export const ASK_RULE = `질문 규칙: 없으면 이 영상이 성립하지 않는 사실(영상이 바로 그것에 대한 대상의 이름, 영상의 중심이 되는 경험이나 수치)이 topic.facts, brief, attachments, answers 어디에도 없을 때만 questions에 담아 먼저 묻습니다. brief의 핵심 구절에 누가 하는 일인지가 적혀 있지 않으면 그 자리에 화자를 넣은 뜻과 시청자를 넣은 뜻을 각각 만들어 보고, 둘 다 말이 되면서 서로 다른 영상이 되면 두 가지 뜻으로 읽히는 것입니다. brief의 핵심 구절이 이렇게 서로 다른 영상이 되는 두 가지 뜻으로 읽히고(누가 하는 일인지, 누구에게 무엇을 말하려는지가 갈림) corrections로도 정해지지 않았으면 그것을 가장 먼저 묻고, chips에 각 뜻을 수강생 입장의 한 문장으로 적습니다. 이 화자가 무엇을 꼽느냐가 곧 내용이 되는 영상(누가 말해도 같은 사실을 전하는 영상이 아니라, 화자의 노하우·관찰·경험·생각에서 알맹이가 나오는 영상)인데 알맹이가 될 내용이 하나도 주어지지 않았으면 그것도 묻고, 이때 chips에는 수강생이 '맞아, 이거야' 하고 고를 수 있는 구체적인 알맹이 후보를 서로 다르게 적습니다. brief에 '이 주제를 찍으려면 필요하다고 훅ai가 적어 둔 것'이 있으면 그것은 주제를 잡을 때 이 영상에 필요하다고 본, 수강생에게 아직 받지 않은 재료입니다. 그 가운데 화자 본인만 말할 수 있고 영상의 알맹이가 될 것(겪은 일, 그때의 결과, 수치)이 brief·topic.facts·answers 어디에도 없으면, 수강생이 자기 이야기로 만들려던 영상에서 그 이야기가 빠지는 것이므로 그것을 먼저 묻습니다(가장 값진 것부터). 화면에 쓸 자료(녹화, 사진, 소품, 장면)는 묻지 않습니다. 질문은 최대 2개, 한 번에 답할 수 있게 구체적으로. key는 짧은 식별자. chips는 바로 누를 수 있는 답 2~3개이며 그중 하나는 반드시 "알아서 해주세요"입니다. ${CHIP_RULE} questions가 있으면 다른 항목은 전부 빈 값([] 또는 "")으로 둡니다. 그 밖의 세부(표현, 장면, 말투, 길이 등)는 묻지 말고 훅ai가 정합니다. "모름/없음/알아서/훅ai 재량"으로 답한 사실은 다시 묻지 않고, 그 사실 없이도 성립하게 씁니다. 수강생이 맡긴 것이 영상의 알맹이가 될 대상(화자가 무엇을 꼽는지)이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다: research에 있는 실제 대상 가운데 주제에 맞는 것을 훅ai가 골라 이름으로 말하고, 그 대상에 대해 research에서 확인된 사실과 다른 사람들의 후기로 그 자리를 채웁니다. 화자가 직접 겪어야만 말할 수 있는 것(써 본 결과, 화자가 내린 판정)은 지어내지 않고, 시청자가 그 대상을 두고 직접 확인할 수 있는 기준이나 장면으로 바꿔 말합니다. research에도 쓸 대상이 없을 때만 대상 없이 성립하게 씁니다. placeholders는 단계 규칙이 빈칸을 허락한 경우에만 채웁니다.`
+export const ASK_RULE = `질문 규칙: 없으면 이 영상이 성립하지 않는 사실(영상이 바로 그것에 대한 대상의 이름, 영상의 중심이 되는 경험이나 수치)이 topic.facts, brief, attachments, answers 어디에도 없을 때만 questions에 담아 먼저 묻습니다. brief의 핵심 구절에 누가 하는 일인지가 적혀 있지 않으면 그 자리에 화자를 넣은 뜻과 시청자를 넣은 뜻을 각각 만들어 보고, 둘 다 말이 되면서 서로 다른 영상이 되면 두 가지 뜻으로 읽히는 것입니다. brief의 핵심 구절이 이렇게 서로 다른 영상이 되는 두 가지 뜻으로 읽히고(누가 하는 일인지, 누구에게 무엇을 말하려는지가 갈림) corrections로도 정해지지 않았으면 그것을 가장 먼저 묻고, chips에 각 뜻을 수강생 입장의 한 문장으로 적습니다. 이 화자가 무엇을 꼽느냐가 곧 내용이 되는 영상(누가 말해도 같은 사실을 전하는 영상이 아니라, 화자의 노하우·관찰·경험·생각에서 알맹이가 나오는 영상)인데 알맹이가 될 내용이 하나도 주어지지 않았으면 그것도 묻고, 이때 chips에는 수강생이 '맞아, 이거야' 하고 고를 수 있는 구체적인 알맹이 후보를 서로 다르게 적습니다. brief에 '이 주제를 찍으려면 필요하다고 훅ai가 적어 둔 것'이 있으면 그것은 주제를 잡을 때 이 영상에 필요하다고 본, 수강생에게 아직 받지 않은 재료입니다. 그 가운데 화자 본인만 말할 수 있고 영상의 알맹이가 될 것(겪은 일, 그때의 결과, 수치)이 brief·topic.facts·answers 어디에도 없으면, 수강생이 자기 이야기로 만들려던 영상에서 그 이야기가 빠지는 것이므로 그것을 먼저 묻습니다(가장 값진 것부터). 화면에 쓸 자료(녹화, 사진, 소품, 장면)는 묻지 않습니다. 질문은 최대 2개, 한 번에 답할 수 있게 구체적으로. 질문은 하나씩 차례로 보여 주고 둘째 질문은 첫 답을 듣기 전에 정해지므로, 두 질문은 서로 다른 것을 묻습니다: 사람이 첫 질문에 답하다 보면 함께 말하게 될 내용(같은 일의 때·양·횟수·까닭)은 둘째 질문으로 따로 떼지 않고 첫 질문 하나에 담습니다. key는 짧은 식별자. chips는 바로 누를 수 있는 답 2~3개이며 그중 하나는 반드시 "알아서 해주세요"입니다. ${CHIP_RULE} questions가 있으면 다른 항목은 전부 빈 값([] 또는 "")으로 둡니다. 그 밖의 세부(표현, 장면, 말투, 길이 등)는 묻지 말고 훅ai가 정합니다. "모름/없음/알아서/훅ai 재량"으로 답한 사실은 다시 묻지 않고, 그 사실 없이도 성립하게 씁니다. 수강생이 맡긴 것이 영상의 알맹이가 될 대상(화자가 무엇을 꼽는지)이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다: research에 있는 실제 대상 가운데 주제에 맞는 것을 훅ai가 골라 이름으로 말하고, 그 대상에 대해 research에서 확인된 사실과 다른 사람들의 후기로 그 자리를 채웁니다. 화자가 직접 겪어야만 말할 수 있는 것(써 본 결과, 화자가 내린 판정)은 지어내지 않고, 시청자가 그 대상을 두고 직접 확인할 수 있는 기준이나 장면으로 바꿔 말합니다. research에도 쓸 대상이 없을 때만 대상 없이 성립하게 씁니다. placeholders는 단계 규칙이 빈칸을 허락한 경우에만 채웁니다.`
 // After one round of questions (or once the student says "알아서"), 훅ai drafts with what it has: a quick draft the student can revise beats another question.
 export const NO_QUESTIONS = `이번에는 질문하지 않습니다(questions는 빈 배열). 이미 한 번 물었거나 수강생이 훅ai에게 맡겼습니다. 주어진 사실만으로 반드시 완성된 안을 냅니다.`
 
@@ -397,6 +409,7 @@ ${PROVEN_NOTE}
 - label은 그 안의 전개 방식을 짧게(1안은 "레퍼런스 공식 그대로"), why는 어떤 시청자에게 맞는지 한 줄.
 - lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막, seconds는 구간 길이.
 - ${LENGTH_RULE}
+- placeholders는 수강생이 읽는 글입니다. 수강생 화면에는 세 안이 순서대로 A안·B안·C안이라는 이름으로 보이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
 - 마무리는 레퍼런스의 마무리 장치를 옮기거나(1안), 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
 ${SWIPE_CHECK} 1안을 고칠 때는 구간의 순서와 일은 그대로 두고 그 자리의 말만 고칩니다.`,
   filming: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'촬영·편집' 단계입니다. ${FILMING_RULES}`,

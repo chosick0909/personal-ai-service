@@ -107,7 +107,8 @@ function normalizeSources(value) {
 export function proposalPatch(row, p) {
   if (!p || (p.stage !== row.stage && row.stage !== 'done')) return null
   const now = row[p.stage], note = `훅ai 수정 전 · ${p.summary || ''}`
-  if (p.stage === 'script') return now ? { script: { ...now, edited: p.lines, history: remember(now, currentScript(now), note) } } : null
+  // A revision of a version other than the open one (the student named it in the chat) opens that version with it.
+  if (p.stage === 'script') return now ? { script: { ...now, ...(Number.isInteger(p.option) && now.options?.[p.option] ? { chosen: p.option } : {}), edited: p.lines, history: remember(now, currentScript(now), note) } } : null
   if (p.stage === 'caption') return { caption: { options: [], chosen: 0, ...(now || {}), edited: { text: p.text, hashtags: p.hashtags || [] }, history: remember(now, currentCaption(now), note) } }
   if (p.stage === 'thumbnail') return { thumbnail: { options: [], chosen: 0, plan: null, ...(now || {}), custom: p.text, applied: { text: p.text, summary: p.summary || '' }, history: now ? remember(now, currentPick('thumbnail', now), pickNote(now)) : [] } }
   // 촬영·편집 is replaced whole (see reviseFilming); what it replaced is kept beside it.

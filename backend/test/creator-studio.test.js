@@ -918,3 +918,31 @@ test('a finding that quotes a phrase from inside a line, or names its versions, 
   assert.equal(flaggedOptions(raw, ['전체적으로 말이 길어요']), null, 'a finding about no version in particular is about all of them')
   assert.equal(flaggedOptions(raw, ['1안, 2안, 3안 모두 같은 말로 끝나요']), null)
 })
+
+test('script chat sees every version by name, and a revision of a version the student named opens that version', async () => {
+  const db = fakeDb()
+  const line = spoken => ({ part: 'body', spoken, onScreen: '', seconds: 3 })
+  const script = { options: [{ label: '크기 대비', lines: [line('한 판에 3키로예요.'), line('바로 통에 담아요.')] }, { label: '처음 찍는 브이로그', lines: [line('딸이 해 보라고 해서 처음 찍어요.'), line('오늘 볶은 게 오늘 나가요.')] }], chosen: 0, edited: [line('제가 고친 한 판 3키로.'), line('바로 통에 담아요.')] }
+  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'script', brief: 'b', topic: { title: 't' }, script }
+  const seen = []
+  const answer = version => ({ reading: { request: '', corrected: false, said: '', title: '' }, reply: 'B안을 늘렸어요.', chips: [],
+    proposal: { has: true, version, summary: '한 줄 추가', text: '', onScreen: '', lines: [line('딸이 해 보라고 해서 처음 찍어요.'), line('20년째 볶아요.'), line('오늘 볶은 게 오늘 나가요.')], hashtags: [], requests: [] } })
+  const makeProviders = version => () => ({ json: async (_op, system, input) => { seen.push({ system, input }); return answer(version) } })
+  const reply = await chat({ db, makeProviders: makeProviders('B안') }, session, [], 'B안이 제일 저 같은데 너무 짧지 않아요?')
+  assert.equal(seen[0].input.scriptVersions.viewing, 'A안')
+  assert.deepEqual(seen[0].input.scriptVersions.items.map(v => v.name), ['A안', 'B안'])
+  assert.equal(seen[0].input.scriptVersions.items[0].lines[0], '제가 고친 한 판 3키로.', 'the open version is shown as the student edited it')
+  assert.equal(seen[0].input.scriptVersions.items[1].lines[0], '딸이 해 보라고 해서 처음 찍어요.')
+  assert.match(seen[0].system, /scriptVersions/)
+  assert.equal(reply.meta.proposal.option, 1)
+  const patch = proposalPatch(session, reply.meta.proposal).script
+  assert.equal(patch.chosen, 1)
+  assert.equal(patch.edited.length, 3)
+  assert.equal(patch.history[0].value[0].spoken, '제가 고친 한 판 3키로.', 'what was open before is kept in the history')
+  // No version named (or a name the plan does not have): the open version is the one revised.
+  const plain = await chat({ db, makeProviders: makeProviders('') }, session, [], '더 길게')
+  assert.equal('option' in plain.meta.proposal, false)
+  assert.equal(proposalPatch(session, plain.meta.proposal).script.chosen, 0)
+  const missing = await chat({ db, makeProviders: makeProviders('C안') }, session, [], 'C안 고쳐줘')
+  assert.equal('option' in missing.meta.proposal, false)
+})
