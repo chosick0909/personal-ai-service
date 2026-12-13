@@ -110,6 +110,8 @@ export function proposalPatch(row, p) {
   if (p.stage === 'script') return now ? { script: { ...now, edited: p.lines, history: remember(now, currentScript(now), note) } } : null
   if (p.stage === 'caption') return { caption: { options: [], chosen: 0, ...(now || {}), edited: { text: p.text, hashtags: p.hashtags || [] }, history: remember(now, currentCaption(now), note) } }
   if (p.stage === 'thumbnail') return { thumbnail: { options: [], chosen: 0, plan: null, ...(now || {}), custom: p.text, applied: { text: p.text, summary: p.summary || '' }, history: now ? remember(now, currentPick('thumbnail', now), pickNote(now)) : [] } }
+  // 촬영·편집 is replaced whole (see reviseFilming); what it replaced is kept beside it.
+  if (p.stage === 'filming') return now && p.value?.storyboard?.length ? { filming: { ...p.value, history: remember(now, (({ history: _past, ...plan }) => plan)(now), note).slice(0, 3) } } : null
   if (p.stage === 'hook') return now ? { hook: { ...now, custom: p.text, applied: { text: p.text, onScreen: p.onScreen || '', summary: p.summary || '' }, history: remember(now, currentPick('hook', now), pickNote(now)) } } : null
   return null
 }
@@ -458,7 +460,9 @@ export function registerStudioRoutes(router) {
     const saved = await query(db.from('studio_saved_topics').select('*').eq('id', uuid(req.params.id)).eq('user_id', req.auth.userId).maybeSingle())
     if (!saved) fail('TOPIC_NOT_FOUND', '저장한 주제를 찾을 수 없어요.', 404)
     const brief = [saved.title, saved.angle && `다른 영상과 다른 점: ${saved.angle}`, saved.promise && `시청자가 얻는 것: ${saved.promise}`,
-      saved.facts?.length ? `주제를 찾으며 내가 한 말:\n${saved.facts.map(f => `- ${f}`).join('\n')}` : '', saved.memo && `메모: ${saved.memo}`].filter(Boolean).join('\n').slice(0, 8000)
+      saved.facts?.length ? `주제를 찾으며 내가 한 말:\n${saved.facts.map(f => `- ${f}`).join('\n')}` : '', saved.memo && `메모: ${saved.memo}`,
+      // What the topic card said the reel still needs from the student: asked for or left as a blank to fill, not written as if given.
+      saved.materials?.length ? `이 주제를 찍으려면 필요하다고 훅ai가 적어 둔 것(수강생에게 아직 받지 않은 재료):\n${saved.materials.map(m => `- ${m}`).join('\n')}` : ''].filter(Boolean).join('\n').slice(0, 8000)
     const style = await query(db.from('studio_styles').select('card').eq('user_id', req.auth.userId).maybeSingle())
     const research = saved.research ? { ...saved.research, brief: brief.slice(0, 3000) } : undefined
     const topic = { title: saved.title, angle: saved.angle, promise: saved.promise, facts: [], audience: '', category: saved.category || '기타', answers: [], brief, ...(research ? { research } : {}), categoryChecked: Boolean(saved.category) }

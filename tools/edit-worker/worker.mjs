@@ -14,7 +14,7 @@
 // 기획 (backend: creator-tools/studio/plan-desk.js): what 훅ai writes while planning comes here too, one request at a
 // time - the instructions, the input and the shape of the answer - and Claude Code answers with no tools at all.
 // PLAN_SLOTS        how many planning requests are written at once (default 6; 0 = this Mac does not write plans)
-// PLAN_MODEL        the model for plans (default fable; if this sign-in cannot use it, the sign-in's own default is used)
+// PLAN_MODEL        the model for plans (default claude-opus-5-5; if this sign-in cannot use it, the sign-in's own default is used)
 // PLAN_EFFORT       how hard it thinks (default: what 훅ai asks for each request - high for quick reads, xhigh for writing)
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, chmodSync, utimesSync, renameSync } from 'node:fs'
@@ -64,6 +64,8 @@ async function download(url, file) {
 const run = (cmd, args, { cwd = root, minutes = 30 } = {}) => new Promise((done, fail) => {
   const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }); let tail = ''
   const keepTail = d => { tail = (tail + d).slice(-3000) }
+  // Read as text: a Korean letter cut in two by a chunk boundary is put back together (bytes added to a string chunk by chunk break it).
+  child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
   child.stdout.on('data', keepTail); child.stderr.on('data', keepTail)
   const timer = setTimeout(() => child.kill('SIGKILL'), minutes * 60000)
   child.on('error', e => { clearTimeout(timer); fail(e) })
@@ -118,6 +120,7 @@ function editor(kind, dir, id) {
       if (e.type === 'assistant') for (const b of e.message?.content || []) { if (b.type === 'text') note(id, 'say', b.text); else if (b.type === 'tool_use') note(id, 'do', doing(b.name, b.input)) }
       else if (e.type === 'result' && e.is_error) failed = String(e.result || 'claude error').slice(0, 300)
     }
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
     child.stdout.on('data', d => { tail = (tail + d).slice(-3000); const parts = (rest + d).split('\n'); rest = parts.pop(); for (const p of parts) if (p.trim()) line(p) })
     child.stderr.on('data', d => { tail = (tail + d).slice(-3000) })
     const timer = setTimeout(() => child.kill('SIGKILL'), EDIT_MINUTES * 60000)
@@ -142,10 +145,11 @@ function stepOf(dir, kind, since) {
 // input on standard input, and the answer held to the JSON schema.  What the request says is material for a plan.
 // It runs in an empty folder and leaves this Mac's own Claude settings, notes, skills and connected servers out, so
 // every Mac writes from the same instructions and nothing of this Mac's owner reaches a plan.
-let planModel = process.env.PLAN_MODEL === undefined ? 'fable' : process.env.PLAN_MODEL.trim()
+let planModel = process.env.PLAN_MODEL === undefined ? 'claude-opus-5-5' : process.env.PLAN_MODEL.trim()
 function ask(args, input, dir) {
   return new Promise((done, fail) => {
     const child = spawn(CLAUDE, args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', err = ''
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
     child.stdout.on('data', d => { if (out.length < 2e7) out += d }); child.stderr.on('data', d => { err = (err + d).slice(-1000) })
     const timer = setTimeout(() => child.kill('SIGKILL'), PLAN_MINUTES * 60000)
     child.on('error', e => { clearTimeout(timer); fail(e) })
@@ -158,9 +162,11 @@ function answerOf(raw) {
   const said = JSON.parse(raw.trim().split('\n').filter(Boolean).at(-1))
   if (said.is_error) throw Object.assign(new Error(String(said.result || 'claude error').slice(0, 300)), { claude: true })
   const model = Object.entries(said.modelUsage || {}).sort((a, b) => (b[1]?.outputTokens || 0) - (a[1]?.outputTokens || 0))[0]?.[0] || ''
-  if (said.structured_output && typeof said.structured_output === 'object') return { result: said.structured_output, model }
+  // How the time was spent, for the log: turns taken, tokens written (thinking included), seconds inside the model.
+  const spent = `${said.num_turns ?? '?'}턴 · 출력 ${said.usage?.output_tokens ?? '?'}토큰 · 모델 ${Math.round((said.duration_api_ms || 0) / 1000)}s`
+  if (said.structured_output && typeof said.structured_output === 'object') return { result: said.structured_output, model, spent }
   const body = String(said.result || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  return { result: JSON.parse(body.slice(body.indexOf('{'), body.lastIndexOf('}') + 1)), model }
+  return { result: JSON.parse(body.slice(body.indexOf('{'), body.lastIndexOf('}') + 1)), model, spent }
 }
 async function think(job) {
   const dir = join(tmpdir(), 'hookai-plan', job.id); mkdirSync(dir, { recursive: true })
@@ -188,9 +194,11 @@ async function planLane() {
       if (!job || !UUID.test(job.id)) continue
       const started = Date.now(); planning += 1
       try {
-        const { result, model } = await think(job)
+        const { result, model, spent } = await think(job)
         await api(`/think/${job.id}/done`, { result, model }, 30000)
-        log('plan', job.operation, 'done', Math.round((Date.now() - started) / 1000) + 's', model)
+        // A rewrite of only some script versions carries them in input.draft: how many are rewritten and how many kept.
+        const part = job.input?.draft ? `· 다시 쓰기 ${job.input.draft.rewrite?.length ?? '?'}안(유지 ${job.input.draft.keep?.length ?? '?'}안)` : ''
+        log('plan', job.operation, 'done', Math.round((Date.now() - started) / 1000) + 's', model, spent, part)
       } catch (e) {
         log('plan', job.operation, 'failed', String(e.message).slice(0, 200))
         await api(`/think/${job.id}/fail`, { error: String(e.message).slice(0, 300) }, 20000).catch(() => {})

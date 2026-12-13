@@ -137,7 +137,7 @@ test('version A that folds the reference into too few words is caught, and the b
   assert.deepEqual(value.options[0].lines.map(l => l.spoken), full.segments.flatMap(g => g.lines.map(l => l.spoken)), 'the last rewrite folded the reference again, so the earlier full draft is kept')
 })
 
-test('version A that runs well past the reference length is caught and written again at the reference length', async () => {
+test('version A that runs past the reference length is not written again for its length alone, and is told its length when another read sends it back', async () => {
   const db = fakeDb()
   const ref = ['처음엔 아무것도 몰라서 정말 막막했고 하루하루가 불안했어요.', '그러다 한 가지를 바꾸고 나서 모든 게 달라지기 시작했어요.', '지금은 그 방법을 다른 분들께 알려드리고 있어요.']
   db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: ref.join('\n'), source: 'audio' } }
@@ -148,15 +148,24 @@ test('version A that runs well past the reference length is caught and written a
   const fit = { segments: [{ sources: ref.slice(0, 1), job: '막막함', lines: [line('처음엔 뭘 해야 할지 몰라서 막막하고 불안했어요.')] }, { sources: ref.slice(1), job: '전환과 결과', lines: [line('그러다 사진 하나를 바꿨는데 그때부터 달라졌어요.'), line('지금은 그 방법을 다른 분들께 나눠요.')] }] }
   const long = { segments: [{ sources: ref.slice(0, 1), job: '막막함', lines: [line('처음엔 뭘 해야 할지 몰라서 막막하고 불안했어요.'), line('물론 사람마다 다를 수 있고, 여러분 계정에서도 되는지는 먼저 확인해 보셔야 해요.'), line('그래도 저는 매일 아침 일어나서 숫자를 확인하고 메모장에 하나씩 적어 두는 일을 석 달 동안 했어요.')] }, { sources: ref.slice(1), job: '전환과 결과', lines: fit.segments[1].lines }] }
   const drafts = [long, fit]
-  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema) => { calls.push({ op, instructions, schema })
+  let awkward = []
+  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema) => { calls.push({ op, instructions, input, schema })
     if (schema.properties.changed) return { changed: [] }
-    if (schema.properties.awkward) return { awkward: [] }
+    if (schema.properties.awkward) return { awkward: calls.filter(c => c.schema.properties.awkward).length === 1 ? awkward : [] }
     if (schema.properties.weak) return { weak: [] }
     if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, ...drafts[calls.filter(c => c.schema.properties.segments).length - 1], why: 'w', placeholders: [] }
     return { options: [{ label: 'B', why: 'w', lines: [line('b1'), line('b2')] }], placeholders: [] } } })
+  const kept = await generateStage({ db, makeProviders }, session, 'script')
+  const first = calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments)
+  assert.equal(first.length, 1, 'a long draft whose reads found nothing is the script')
+  assert.deepEqual(kept.value.options[0].lines.map(l => l.spoken), long.segments.flatMap(g => g.lines.map(l => l.spoken)))
+  assert.ok(first[0].input.referenceLength.characters > 60, 'the writer is given the reference length as a number it can count')
+  assert.match(first[0].instructions, /referenceLength\.characters/)
+  calls.length = 0; awkward = [{ line: '처음엔 뭘 해야 할지 몰라서 막막하고 불안했어요.', why: '말이 김' }]
   const { value } = await generateStage({ db, makeProviders }, session, 'script')
   const writes = calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments)
-  assert.equal(writes.length, 2, 'one rewrite for the length, then nothing left to fix')
+  assert.equal(writes.length, 2, 'the awkward line sends it back once')
+  assert.match(writes[1].instructions, /어색한 줄/)
   assert.match(writes[1].instructions, /전체 분량이 레퍼런스보다 김\(원문 \d+자, 지금 \d+자\)/)
   assert.match(writes[1].instructions, /특히 긴 구간: "처음엔 아무것도 몰라서/)
   assert.deepEqual(value.options[0].lines.map(l => l.spoken), fit.segments.flatMap(g => g.lines.map(l => l.spoken)))
@@ -828,4 +837,68 @@ test('when the extra reads fail, the plan goes on as before: an answer is filed 
   const topic = await applyCorrection({ db }, db.tables.studio_sessions.get('s3'), { corrected: true, said: '바른 뜻', title: '' })
   assert.equal(topic.title, '원래 제목'); assert.deepEqual(topic.corrections, ['바른 뜻']); assert.deepEqual(topic.facts, ['f']); assert.equal('research' in topic, false)
   assert.equal((await applyCorrection({ db }, db.tables.studio_sessions.get('s3'), { corrected: true, said: '', title: 'x' })).corrections.length, 1, 'nothing said, nothing changed')
+})
+
+test('the other versions are held to 50 seconds in characters the writer can count', async () => {
+  const { SHORT_VERSION_CHARACTERS } = await import('../src/creator-tools/studio/engine.js')
+  assert.equal(SHORT_VERSION_CHARACTERS, 210)
+  const db = fakeDb(); const calls = []
+  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema) => { calls.push({ op, instructions })
+    if (schema.properties.weak) return { weak: [] }
+    return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label: 'A', why: 'w', lines: [{ part: 'hook', spoken: '하나', onScreen: '' }, { part: 'body', spoken: '둘', onScreen: '' }] }], placeholders: [] } } })
+  await generateStage({ db, makeProviders }, { id: 's1', user_id: 'u1', mode: 'topic', brief: 'b', sources: {}, topic: { title: 't', facts: [], category: '일상', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['script'] }, thumbnail: { options: [{ text: 'x' }], chosen: 0 } }, 'script')
+  const write = calls.find(c => c.op === 'studio-script')
+  assert.match(write.instructions, /레퍼런스가 없으면 세 안 모두\)은 소리 내어 읽어 50초 안쪽/)
+  assert.match(write.instructions, /글자 수가 210자를 넘지 않게/)
+})
+
+test('촬영·편집 in the chat: a request that changes the shoot comes back as the whole plan, and taking it replaces the plan', async () => {
+  const db = fakeDb(); const calls = []
+  const scene = (n, action) => ({ scene: n, seconds: 5, shot: '미디엄 샷', action, onScreen: '', spoken: `대사 ${n}` })
+  const filming = { storyboard: [scene(1, '카메라를 보며 말해요'), scene(2, '서류를 짚어요')], location: '방', props: ['삼각대'], camera: '삼각대에 눈높이', lighting: '창가', editing: '컷 편집', checklist: ['녹음 테스트'],
+    editingPlan: { subtitleStyle: '굵은 고딕', cuts: '빠르게', transitions: '없음', effects: '없음', sound: '잔잔하게', checklist: ['자막 확인'] } }
+  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'filming', brief: 'b', topic: { title: 't' }, script: { options: [{ lines: [{ part: 'hook', spoken: '대사 1' }, { part: 'body', spoken: '대사 2' }] }], chosen: 0 }, filming }
+  const plan = { ...filming, storyboard: [scene(1, '손으로 박스를 열어요'), scene(2, '서류를 짚어요')], props: ['이삿짐 박스'], camera: '폰을 박스에 기대 세워요' }
+  let answer = { reading: { request: '얼굴 없이', corrected: false, said: '', title: '' }, has: true, plan, requests: [{ condition: '얼굴 없이', evidence: '손으로 박스를 열어요', met: true }], summary: '얼굴 장면을 손 장면으로', reply: '손 장면으로 바꿨어요.', chips: [] }
+  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema) => { calls.push({ op, instructions, input, schema }); return answer } })
+  const reply = await chat({ db, makeProviders }, session, [], '삼각대도 없고 얼굴도 부담스러워요')
+  assert.equal(calls[0].op, 'studio-revise')
+  assert.deepEqual(calls[0].input.current.props, ['삼각대'], 'the writer is given the whole plan as it stands')
+  assert.ok(calls[0].schema.properties.plan.properties.storyboard && !calls[0].schema.properties.plan.properties.questions)
+  assert.match(calls[0].instructions, /plan에 실제로 담긴 것만 고쳤다고 말하고/)
+  assert.equal(reply.meta.proposal.stage, 'filming')
+  assert.equal(reply.meta.proposal.value.storyboard[0].action, '손으로 박스를 열어요')
+  const patch = proposalPatch(session, reply.meta.proposal)
+  assert.equal(patch.filming.camera, '폰을 박스에 기대 세워요')
+  assert.equal(patch.filming.history[0].value.camera, '삼각대에 눈높이', 'the plan it replaced is kept')
+  assert.equal(proposalPatch({ ...session, stage: 'caption' }, reply.meta.proposal), null)
+  // a question: nothing to take
+  answer = { ...answer, has: false, plan: { storyboard: [], location: '', props: [], camera: '', lighting: '', editing: '', checklist: [], editingPlan: { subtitleStyle: '', cuts: '', transitions: '', effects: '', sound: '', checklist: [] } }, reply: '녹음 앱으로 먼저 녹음해요.' }
+  const told = await chat({ db, makeProviders }, session, [], '따로 녹음이 뭐예요?')
+  assert.equal(told.meta.proposal, null)
+  assert.equal(told.content, '녹음 앱으로 먼저 녹음해요.')
+})
+
+test('what a reference never tells stays untold in version A: the writer, the segment check and the caption are all told', async () => {
+  const db = fakeDb()
+  const ref = ['내가 이걸 몰라서 오래 손해를 봤는데 꼭 알아야 돼요.', '이것저것 다 해 봤지만 달라지는 게 없었어요.', '그런데 이걸 알고 나서부터 완전히 달라졌어요.', '방법은 캡션에 정리해 둘게요.']
+  db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: ref.join('\n'), source: 'audio' } }
+  const calls = []
+  const session = { id: 's1', user_id: 'u1', mode: 'single', brief: 'b', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } },
+    topic: { title: 't', facts: [], category: '일상', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['script', 'caption'] }, thumbnail: { options: [{ text: 'x' }], chosen: 0 } }
+  const line = spoken => ({ part: 'body', spoken, onScreen: '' })
+  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema) => { calls.push({ op, instructions })
+    if (schema.properties.changed) return { changed: [] }
+    if (schema.properties.awkward) return { awkward: [] }
+    if (schema.properties.weak) return { weak: [] }
+    if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, segments: ref.map(r => ({ sources: [r], job: 'j', lines: [line(r)] })), why: 'w', placeholders: [] }
+    if (op === 'studio-caption') return { questions: [], options: [{ text: '캡션', hashtags: ['a'], why: 'w' }], placeholders: [] }
+    return { options: [{ label: 'B', why: 'w', lines: [line('b1'), line('b2')] }], placeholders: [] } } })
+  const { value } = await generateStage({ db, makeProviders }, session, 'script')
+  const write = calls.find(c => c.op === 'studio-script' && /레퍼런스 공식 그대로'를 씁니다/.test(c.instructions))
+  assert.match(write.instructions, /같은 자리까지 밝히지 않고, 원문이 밝힌 자리에서 같은 방식으로 밝히거나 넘깁니다/)
+  assert.match(calls.find(c => c.op === 'studio-script-check').instructions, /source가 정체를 말하지 않고 가리키기만 한 것을 spoken이 그 구간에서 밝혔거나/)
+  assert.match(calls.find(c => c.op === 'studio-script-content').instructions, /답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄/)
+  await generateStage({ db, makeProviders }, { ...session, script: value }, 'caption')
+  assert.match(calls.find(c => c.op === 'studio-caption').instructions, /대본이 미뤄 둔 답을 수강생의 사실과 research로 빠짐없이 적고/)
 })

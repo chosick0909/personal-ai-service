@@ -5,7 +5,7 @@ import { STORY_FORMATS, schedule, isScheduled, canOpenReel } from '../success-re
 import { reelScopeFor } from '../access.js'
 import { isCarousel, reelsOnly } from '../success-reels.js'
 import { SUCCESS_REEL_CATEGORIES } from '../categories.js'
-import { estimateLineSeconds } from '../../../../shared/script-duration.mjs'
+import { estimateLineSeconds, durationCharacterRange, spokenCharacterCount, TOPIC_DURATION } from '../../../../shared/script-duration.mjs'
 import { COVER_PRINCIPLES, COVER_PRINCIPLE_NAMES, coverHint, SCRIPT_PRINCIPLES, HOOK_PRINCIPLES, CONTENT_PRINCIPLE } from './copy-principles.js'
 import { fieldKnowledge } from './knowledge.js'
 import { libraryEntry, coverKnowledge, provenFormulas } from './formula-study.js'
@@ -213,6 +213,7 @@ export async function chat(deps, session, messages, text) {
   // On the finished plan the student says what to change; the request decides which part is revised.
   const stage = session.stage === 'done' ? (/캡션|해시태그/.test(text) ? 'caption' : /썸네일|커버|제목/.test(text) ? 'thumbnail' : 'script') : session.stage
   const input = { ...sessionContext(session, resolved, await knowledgeFor(deps.db, session)), conversation: recent, userMessage: text }
+  if (stage === 'filming' && session.filming) return reviseFilming(deps, session, providers, input)
   let raw = await providersJson(providers, 'studio-revise', revisePrompt(stage), input, reviseSchema)
   // The student said 훅ai had misread the reel: later stages read the plan through the corrected meaning.
   if (raw.reading?.corrected) await applyCorrection(deps, session, raw.reading)
@@ -248,6 +249,32 @@ const revisePrompt = stage => `지금은 '${({ thumbnail: '썸네일 카피', ho
 레퍼런스(sources)의 구조·짜임·성공 요인을 살려 달라는 요청이면, 레퍼런스 원문(sources.hook.original.opening, sources.structure.script)을 한 문장씩 대조해 구간의 수·순서와 각 문장이 하는 일·짜임을 그대로 세우고 각 자리를 이번 소재로 채웁니다(원칙 5·6). 대본의 첫 문장(part hook)도 대본의 일부로 고칩니다.
 규칙: 수강생이 고친 부분은 유지하고 요청한 부분만 바꿉니다. 수강생이 건 조건은 결과 전체에서 지킵니다. 없는 사실을 넣지 않습니다. 대본은 말하듯 짧게.`
 
+// 촬영·편집 in the chat.  The plan is a whole (a scene, the camera that films it, the things to bring and the checks
+// all say the same shoot), so a revision comes back as the whole plan and replaces it when the student takes it.
+// Before this the stage could only be talked about: 훅ai answered "얼굴이 나오던 장면을 모두 손 장면으로 바꿨어요"
+// to a student who had no tripod and did not want to show a face, and the plan on screen stayed as it was.
+const filmingReviseSchema = () => { const { questions: _asks, placeholders: _blanks, ...plan } = stageSchemas.filming.properties
+  return obj({ reading: obj({ request: str, corrected: bool, said: str, title: str }), has: bool, plan: obj(plan),
+    requests: arr(obj({ condition: str, evidence: str, met: bool })), summary: str, reply: str, chips: arr(str) }) }
+const filmingRevisePrompt = () => `${SCRIPT_IS_FINAL}
+지금은 '촬영·편집' 단계입니다. 수강생의 요청이나 질문에 답하고, 현재 촬영·편집 기획(current)을 고쳐 달라는 요청이면 plan에 고친 기획 전체를 담습니다.
+쓰는 순서대로 채웁니다.
+- reading: 쓰기 전에 수강생의 말부터 읽습니다. request에 수강생이 이번 말로 바라는 것을 한 문장으로 다시 적습니다. 수강생의 말을 한 가지 뜻으로 정할 수 없고 뜻에 따라 결과가 달라지면 고치지 않고(has=false) reply에서 어느 뜻인지 묻고, chips에 각 뜻을 한 문장씩 적습니다. 수강생의 말이 '이 영상이 무엇에 대한 것인지를 훅ai가 잘못 이해했다'고 바로잡는 것이면 corrected=true로 하고 said에 바로잡은 뜻을 한 문장으로 적습니다. ${CORRECTED_TITLE} 그 밖에는 corrected=false, said·title은 빈 값.
+- has: 현재 기획이 달라져야 하는 말이면 true입니다. 고쳐 달라는 요청뿐 아니라, 수강생이 이 기획대로는 찍거나 편집할 수 없는 사정(갖고 있지 않은 것, 화면에 내고 싶지 않은 것, 할 줄 모르는 것, 쓸 수 없는 장소·시간)을 말한 것도 그 사정에 맞게 고쳐 달라는 말입니다. 기획이 그대로여도 되는 질문이면 false.
+- plan: has=true일 때 고친 기획 전체입니다. current와 같은 항목을 모두 채우며, 요청과 상관없는 곳은 current의 내용을 그대로 옮깁니다. 요청 때문에 달라져야 하는 곳은 스토리보드의 장면, 장소, 준비물, 카메라, 조명, 편집, 확인 목록 어디에 있든 빠짐없이 고쳐서, 기획의 어느 곳도 서로 어긋나지 않게 합니다. 각 장면의 spoken은 대본(script) 그대로 두고, 대본의 모든 줄이 어느 장면엔가 들어 있게 합니다. 수강생이 따라 해야 할 새로운 순서나 방법이 생기면 그것도 plan의 알맞은 자리에 적어, 촬영·편집할 때 기획안만 보고 할 수 있게 합니다. has=false면 plan의 모든 항목은 빈 값입니다.
+- 기획의 기준: ${FILMING_RULES}
+- requests: has=true일 때 다 쓴 plan을 수강생의 요청과 하나씩 대조합니다. 이번 요청과, 대화에서 수강생이 앞서 정해 두어 아직 유효한 조건을 각각 condition으로 적고, plan에서 그 조건이 어떻게 드러나는지 evidence에 실제 글자 그대로 옮긴 뒤 met을 판정합니다. 그 조건에 어긋나는 말이 plan의 다른 항목에 남아 있으면 met=false입니다.
+- summary: plan에서 실제로 바뀐 점 한 줄.
+- reply: plan에 실제로 담긴 것만 고쳤다고 말하고, met이 false인 조건이 있으면 무엇을 못 지켰고 왜인지 그대로 말합니다. 고치지 않았으면 고쳤다고 말하지 않습니다. 수강생이 방법을 물었으면 처음 해 보는 사람이 그대로 따라 할 수 있게 무엇으로 어떤 순서로 하는지를 reply 안에서 끝까지 답합니다(다른 곳에 적어 두었다고만 하지 않음). 그 밖에는 2~4문장.
+- chips: 이 기획을 더 찍기 쉽게, 또는 시청자가 더 끝까지 보게 만들 다음 요청 0~3개. 이 기획안의 구체적인 장면·자리를 짚어 씁니다.
+규칙: 없는 사실을 넣지 않습니다. 수강생이 앞서 말한 사정과 조건은 이번 plan 전체에서도 지킵니다.`
+async function reviseFilming(deps, session, providers, input) {
+  const raw = await providersJson(providers, 'studio-revise', filmingRevisePrompt(), { ...input, current: (({ history: _past, ...plan }) => plan)(session.filming) }, filmingReviseSchema())
+  if (raw.reading?.corrected) await applyCorrection(deps, session, raw.reading)
+  const value = raw.has ? normalizeFilming(raw.plan) : null
+  return { content: clean(raw.reply, 1200) || (value ? '네, 고쳐 봤어요.' : '네, 알려드릴게요.'), meta: { chips: chipList(raw.chips, 4), proposal: value ? { stage: 'filming', summary: clean(raw.summary, 200), value } : null } }
+}
+
 function normalizeProposal(stage, p) {
   if (stage === 'script') { const lines = normalizeLines(p.lines); return lines.length >= 2 ? { stage, summary: clean(p.summary, 200), lines } : null }
   if (stage === 'caption') { const text = clean(p.text, 2200); return text ? { stage, summary: clean(p.summary, 200), text, hashtags: list(p.hashtags, 40, 8).map(t => t.replace(/^#+/, '')) } : null }
@@ -255,6 +282,14 @@ function normalizeProposal(stage, p) {
   return null
 }
 const seconds = value => Number.isFinite(Number(value)) ? Math.max(1, Math.min(180, Math.round(Number(value)))) : 3
+// A filming plan as it is saved (from the stage, or from a revision asked for in the chat); null without a storyboard.
+export function normalizeFilming(raw) {
+  const storyboard = (Array.isArray(raw?.storyboard) ? raw.storyboard : []).map((s, i) => ({ scene: i + 1, seconds: seconds(s?.seconds), shot: clean(s?.shot, 200), action: clean(s?.action, 300), onScreen: clean(s?.onScreen, 60), spoken: clean(s?.spoken, 400) })).filter(s => s.action || s.spoken).slice(0, 10)
+  if (storyboard.length < 2) return null
+  const ep = raw.editingPlan || {}
+  return { storyboard, location: clean(raw.location, 200), props: list(raw.props, 80, 10), camera: clean(raw.camera, 300), lighting: clean(raw.lighting, 200), editing: clean(raw.editing, 300), checklist: list(raw.checklist, 200, 6),
+    editingPlan: { subtitleStyle: clean(ep.subtitleStyle, 300), cuts: clean(ep.cuts, 300), transitions: clean(ep.transitions, 200), effects: clean(ep.effects, 300), sound: clean(ep.sound, 200), checklist: list(ep.checklist, 200, 6) } }
+}
 // A script line cap well above any reel: a long reference (40+ transcript lines) cut at 24 lost its ending and its call to action.
 export const MAX_SCRIPT_LINES = 60
 function normalizeLines(lines) {
@@ -296,12 +331,19 @@ export const ASK_RULE = `질문 규칙: 없으면 이 영상이 성립하지 않
 // After one round of questions (or once the student says "알아서"), 훅ai drafts with what it has: a quick draft the student can revise beats another question.
 export const NO_QUESTIONS = `이번에는 질문하지 않습니다(questions는 빈 배열). 이미 한 번 물었거나 수강생이 훅ai에게 맡겼습니다. 주어진 사실만으로 반드시 완성된 안을 냅니다.`
 
+// What a reference tells its viewer, when, and what it only points at and never tells, is its flow as much as the
+// order of its segments.  A reference that opens on "내가 이걸 몰라서 7년을 손해본 건데" never says what 이것 is (the answer
+// is in its caption); version A kept the opening and then named it in the middle of the script, which is where the
+// reference's pull ends.  The writer's other rules all ask for the concrete thing, so this one says which comes first.
+const WITHHELD = '레퍼런스가 시청자에게 무엇을 언제 알려 주고 무엇을 알려 주지 않는지도 흐름입니다. 원문이 어떤 것을 정체를 말하지 않고 가리키는 말로만 부르며 시청자가 궁금한 채로 두었으면, 그것을 원문이 어디에서 밝히는지(영상의 어느 구간인지, 아니면 영상 안에서는 끝까지 밝히지 않고 캡션·댓글 같은 영상 밖으로 넘기는지)를 먼저 찾습니다. 이 안에서도 그것은 같은 자리까지 밝히지 않고, 원문이 밝힌 자리에서 같은 방식으로 밝히거나 넘깁니다. 시청자가 답을 알고 싶어 끝까지 보게 만드는 힘이 이 순서에서 나오므로, 내용을 구체적으로 쓰라는 기준보다 이 순서가 먼저입니다. 밝히지 않는 동안에도 각 구간이 원문에서 하던 일(겪은 일, 달라진 결과, 근거 대기)은 그것의 정체를 드러내지 않는 이번 소재의 구체적인 사실로 해냅니다.'
+
 // Version A, written on its own from the reference reel's script: its flow kept segment by segment, its sentences
 // written anew in the student's own speech (a sentence-for-sentence transplant read as someone else's words).
 const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 공식 그대로'를 씁니다. 레퍼런스의 성공 공식은 흐름입니다: 구간의 순서, 각 구간이 시청자에게 하는 일과 그 일을 하는 말의 장치(무엇을 먼저 말하고, 무엇을 묻고, 무엇을 예고하고, 무엇과 대조하고, 어떻게 다음 구간으로 넘기는지), 각 구간이 영상에서 차지하는 비중, 전체 길이와 리듬. 이 흐름은 그대로 지키고, 문장은 수강생이 자기 이야기를 처음 말할 때 쓸 말로 새로 씁니다(원칙 5·6).
 - referenceSentences.hook이 있으면 그것이 첫 문장 구간이고, referenceSentences.body가 그 뒤 구간입니다. hook이 비어 있으면 body가 처음부터 끝까지의 기준입니다. 원문의 줄은 음성 전사 구간이라 한 문장이 두 줄에 걸칠 수 있습니다.
 - segments: 레퍼런스 원문을 처음부터 끝까지 읽고, 시청자에게 같은 일을 하는 이어진 문장끼리 한 구간으로 묶어 순서대로 씁니다. sources는 그 구간의 원문 줄을 한 글자도 바꾸지 않고 순서대로 옮긴 것이고, 원문의 모든 줄은 정확히 한 구간에 들어갑니다. job은 그 구간이 시청자에게 하는 일과 쓰는 장치(레퍼런스의 소재 단어 없이). lines는 그 구간의 일을 같은 장치로, 이번 소재와 수강생의 사실로 해내는 대본 줄입니다(part는 hook/body/cta, spoken은 말할 문장, onScreen은 그 줄의 자막이며 필요 없으면 "").
-- lines의 줄 수와 문장 길이는 원문 문장에 맞추지 않습니다. 수강생의 이야기가 자연스럽게 흐르도록 원문 여러 문장의 일을 한 줄로 합치거나 한 문장의 일을 두 줄로 나눕니다. 구간의 분량은 원문과 비슷하게 두고, 전체 길이는 sources.structure.durationSeconds와 비슷하게 맞춥니다.
+- ${WITHHELD} 구간마다 job에 그 구간에서 시청자가 새로 알게 되는 것과 아직 모르는 채로 남는 것도 적습니다.
+- lines의 줄 수와 문장 길이는 원문 문장에 맞추지 않습니다. 수강생의 이야기가 자연스럽게 흐르도록 원문 여러 문장의 일을 한 줄로 합치거나 한 문장의 일을 두 줄로 나눕니다. 구간의 분량은 원문과 비슷하게 두고, 전체 분량도 레퍼런스 원문과 비슷하게 맞춥니다: referenceLength.characters는 원문 전체에서 공백과 문장부호를 뺀 글자 수이고, 다 쓴 뒤 lines의 spoken을 같은 방법으로 세어 이 수와 비슷한지 확인합니다.
 - 흐름은 레퍼런스에서 오고, 그 흐름을 채우는 내용은 이번 소재에서 옵니다. ${CONTENT_PRINCIPLE}
 - 원문의 표현·비유·말버릇·단어를 이번 소재에 끼워 넣지 않습니다. 원문의 한 문장이 원문 화자의 사연에만 있는 구체적인 내용으로 일을 했다면, 이번 화자의 사실로 그 구간의 일을 해낼 다른 내용을 찾습니다. 문장의 생김새를 옮기는 것은 공식을 따르는 것이 아닙니다.
 - 첫 문장(part hook)은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다. 썸네일 제목(visualHook)은 첫 문장이 아닙니다.
@@ -312,6 +354,19 @@ const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 �
 - why: 이 안이 어떤 시청자에게 맞는지 한 줄.`
 // B and C: other ways to tell the same topic than the reference's.
 const OTHER_VERSIONS = `이번에는 2안과 3안만 씁니다. 1안(레퍼런스 공식 그대로)은 따로 쓰니, options에는 레퍼런스와 다른 첫 문장 유형과 다른 전개의 두 안만 담습니다.`
+
+// How long a version is.  Asked for in seconds ("나머지는 30~50초"), versions came back at 79 to 98 seconds: a writer
+// cannot hear its own draft, so the length is given as what it can count.  Version A from a reference keeps the
+// reference's length; every other version stays inside 50 seconds (지영, 2026-12-14).  The length is a guide for the
+// writing: no check sends a draft back for its length alone.
+export const SHORT_VERSION_CHARACTERS = Math.floor(durationCharacterRange(TOPIC_DURATION.targetMax).max / 10) * 10
+const LENGTH_RULE = `분량: 레퍼런스가 있는 1안은 레퍼런스 원문과 비슷한 분량으로 씁니다. 그 밖의 안(레퍼런스가 없으면 세 안 모두)은 소리 내어 읽어 ${TOPIC_DURATION.targetMax}초 안쪽입니다. 사람이 말하는 속도는 1초에 네댓 글자이므로, 한 안의 spoken을 모두 이어 붙여 공백과 문장부호를 뺀 글자 수가 ${SHORT_VERSION_CHARACTERS}자를 넘지 않게 씁니다. 이 분량은 처음부터 정해 두고 씁니다: 무엇을 말할지 고를 때 ${TOPIC_DURATION.targetMax}초에 담을 수 있는 만큼만 고르고(시청자에게 가장 값진 것부터), 다 쓴 뒤 안마다 글자 수를 세어 넘으면 알맹이를 흐리지 않고 부연·되풀이·단서부터 덜어 냅니다. 더 알려 줄 것이 남으면 대본을 늘리지 않고 캡션에 넘깁니다.`
+
+// What a filming plan holds and how far it may reach: the stage's rules, and a chat revision's.
+const FILMING_RULES = `확정된 대본(script)을 그대로 찍을 수 있게 장면 4~8개의 스토리보드와 촬영 가이드를 만듭니다.
+- sources.filming.filming이 있으면 그 구도·화면 장치를 적용합니다. storyboard: scene 번호, seconds, shot(구도·거리), action(화면 속 행동·보여줄 것), onScreen(자막), spoken(그 장면 대사; script에서 그대로).
+- 촬영: location, props(준비물), camera(거치·각도), lighting, checklist(촬영 전 확인 3~6개). 집·스마트폰으로 가능한 수준으로. editing에는 편집 방향 한 줄.
+- 편집(editingPlan): sources.filming.editing이 있으면 그 자막 스타일·컷 템포·전환·효과·사운드를 적용합니다. subtitleStyle(자막 글꼴 느낌·크기·위치·색·강조), cuts(컷 길이·템포), transitions(전환), effects(줌·스탬프·그래픽 등), sound(배경음·효과음·나레이션), checklist(편집할 때 확인 3~6개). 휴대폰 편집 앱으로 가능한 수준으로.`
 
 const stagePrompts = {
   // Covers are 훅ai's own copywriting from the student's topic; references are not sent to this stage.
@@ -327,7 +382,7 @@ why는 이 제목을 왜 누르게 되는지 시청자 입장에서 한 줄.`,
   // The first line and the script are written together: a reference's success is its opening and flow as one whole,
   // and A is that whole kept, while B and C are other ways to tell the same topic.
   script: `${ASK_RULE}\n'대본' 단계입니다. 첫 문장부터 마무리까지 전체 대본 3안을 만듭니다. 각 안은 그 안의 첫 문장(part hook, 영상 첫 3~5초에 말하는 1~3줄)으로 시작하고, 첫 문장은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다.
-- 레퍼런스(sources.hook 또는 sources.structure)가 있으면 1안은 레퍼런스의 성공 공식을 가장 그대로 따른 안이고, label은 "레퍼런스 공식 그대로"입니다. 레퍼런스 원문을 읽어 시청자에게 같은 일을 하는 문장끼리 구간으로 묶고, 구간의 순서·각 구간이 하는 일과 말의 장치·구간별 분량을 그대로 둔 채, 문장은 이번 소재와 수강생의 말로 새로 씁니다(원문의 문장 수나 표현을 맞추지 않음, 원칙 5). 첫 문장 구간은 sources.hook이 처음 하는 말(original.opening)의 장치와 짜임을, 그 뒤 구간은 sources.structure의 원문(script)과 구간(steps)을 따릅니다(한쪽만 있으면 그 레퍼런스가 처음부터 끝까지의 기준). 썸네일 제목(visualHook)은 첫 문장이 아니므로 첫 문장에 옮기지 않습니다. 1안에서 레퍼런스의 장치가 아래 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. sources.structure.delivery가 있으면(말 없이 장면으로 보여 주는 레퍼런스) 1안은 그 방식대로 한 줄이 한 장면을 맡게 하고, spoken은 그 장면 위에 띄우거나 짧게 덧붙일 한 문장으로 쓰며 자세한 설명은 캡션으로 넘깁니다.
+- 레퍼런스(sources.hook 또는 sources.structure)가 있으면 1안은 레퍼런스의 성공 공식을 가장 그대로 따른 안이고, label은 "레퍼런스 공식 그대로"입니다. 레퍼런스 원문을 읽어 시청자에게 같은 일을 하는 문장끼리 구간으로 묶고, 구간의 순서·각 구간이 하는 일과 말의 장치·구간별 분량을 그대로 둔 채, 문장은 이번 소재와 수강생의 말로 새로 씁니다(원문의 문장 수나 표현을 맞추지 않음, 원칙 5). ${WITHHELD} 첫 문장 구간은 sources.hook이 처음 하는 말(original.opening)의 장치와 짜임을, 그 뒤 구간은 sources.structure의 원문(script)과 구간(steps)을 따릅니다(한쪽만 있으면 그 레퍼런스가 처음부터 끝까지의 기준). 썸네일 제목(visualHook)은 첫 문장이 아니므로 첫 문장에 옮기지 않습니다. 1안에서 레퍼런스의 장치가 아래 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. sources.structure.delivery가 있으면(말 없이 장면으로 보여 주는 레퍼런스) 1안은 그 방식대로 한 줄이 한 장면을 맡게 하고, spoken은 그 장면 위에 띄우거나 짧게 덧붙일 한 문장으로 쓰며 자세한 설명은 캡션으로 넘깁니다.
 - 레퍼런스의 짜임 중 어떤 자리가 수강생만 줄 수 있는 재료(다룰 사례, 결과 수치, 화자의 경험·경력 등)를 요구하는데 brief·topic.facts·answers·attachments에 없으면, 그 재료는 1안이 성립하는 데 꼭 필요한 사실이므로 질문할 수 있을 때 가장 먼저 묻습니다(다른 세부보다 이 재료가 먼저). 묻지 않을 때도 그 자리를 빼거나 다른 일로 바꾸지 않습니다. research의 공개 사실로 그 자리의 일을 해낼 수 있으면 채우고, 없으면 수강생이 채울 [대괄호] 빈칸으로 남기고 그 빈칸을 placeholders에 적습니다. 지어낸 사실보다 빈칸이 낫습니다.
 - 2·3안은 같은 소재를 1안과 다른 첫 문장 유형과 다른 전개로 씁니다. provenFormulas와 storyTemplates에서 이번 소재·약속에 맞는 서로 다른 공식을 골라 안마다 하나씩 적용합니다. 레퍼런스가 없으면 3안 모두 이렇게 서로 다른 공식을 하나씩 적용합니다.
 첫 문장의 기준(1안은 레퍼런스가 우선):
@@ -336,14 +391,12 @@ ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
 ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 ${PROVEN_NOTE}
 - label은 그 안의 전개 방식을 짧게(1안은 "레퍼런스 공식 그대로"), why는 어떤 시청자에게 맞는지 한 줄.
-- lines: part는 hook/body/cta, spoken은 말할 문장(짧고 구어체), onScreen은 그 구간 자막, seconds는 구간 길이. 1안의 전체 길이는 sources.structure.durationSeconds와 비슷하게, 나머지는 30~50초.
+- lines: part는 hook/body/cta, spoken은 말할 문장(짧고 구어체), onScreen은 그 구간 자막, seconds는 구간 길이.
+- ${LENGTH_RULE}
 - 마무리는 레퍼런스의 마무리 장치를 옮기거나(1안), 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
 ${SWIPE_CHECK} 1안을 고칠 때는 구간의 순서와 일은 그대로 두고 그 자리의 말만 고칩니다.`,
-  filming: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'촬영·편집' 단계입니다. 확정된 대본(script)을 그대로 찍을 수 있게 장면 4~8개의 스토리보드와 촬영 가이드를 만듭니다.
-- sources.filming.filming이 있으면 그 구도·화면 장치를 적용합니다. storyboard: scene 번호, seconds, shot(구도·거리), action(화면 속 행동·보여줄 것), onScreen(자막), spoken(그 장면 대사; script에서 그대로).
-- 촬영: location, props(준비물), camera(거치·각도), lighting, checklist(촬영 전 확인 3~6개). 집·스마트폰으로 가능한 수준으로. editing에는 편집 방향 한 줄.
-- 편집(editingPlan): sources.filming.editing이 있으면 그 자막 스타일·컷 템포·전환·효과·사운드를 적용합니다. subtitleStyle(자막 글꼴 느낌·크기·위치·색·강조), cuts(컷 길이·템포), transitions(전환), effects(줌·스탬프·그래픽 등), sound(배경음·효과음·나레이션), checklist(편집할 때 확인 3~6개). 휴대폰 편집 앱으로 가능한 수준으로.`,
-  caption: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'캡션' 단계입니다. 인스타 캡션 3안을 만듭니다. 첫 줄은 대본이 여는 이야기를 이어받고(썸네일·첫 문장이 대본과 같은 이야기를 할 때는 그 약속도 함께), 본문은 대본의 핵심을 2~4줄로, 마무리는 저장·댓글을 부르는 이유 한 줄. hashtags는 # 없이 대본의 소재로 5~8개.
+  filming: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'촬영·편집' 단계입니다. ${FILMING_RULES}`,
+  caption: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'캡션' 단계입니다. 인스타 캡션 3안을 만듭니다. 첫 줄은 대본이 여는 이야기를 이어받고(썸네일·첫 문장이 대본과 같은 이야기를 할 때는 그 약속도 함께), 본문은 대본의 핵심을 2~4줄로, 마무리는 저장·댓글을 부르는 이유 한 줄. 대본이 영상 안에서 밝히지 않고 캡션에서 알려 주겠다고 한 것이 있으면 캡션은 그 약속을 지키는 자리입니다: 대본이 미뤄 둔 답을 수강생의 사실과 research로 빠짐없이 적고, 이때는 줄 수를 그 답에 맞춥니다. hashtags는 # 없이 대본의 소재로 5~8개.
 sources.caption이 있으면 그 첫 줄 장치·본문 구조·마무리 방식을 따르고, sources.caption.original(원문)에 이모지가 쓰였으면 같은 느낌으로 이모지를 줄마다 자연스럽게 조합해 넣습니다(원문에 이모지가 없으면 넣지 않음). why는 이 캡션이 맞는 이유 한 줄. 없는 사실은 쓰지 않습니다.`,
 }
 
@@ -401,7 +454,7 @@ const segmentCheckSchema = obj({ changed: arr(obj({ source: str, spoken: str, wh
 async function changedSegments(providers, raw) {
   const pairs = segmentList(raw).filter(g => g.sources.length && g.lines.length).map(g => ({ source: clean(g.sources.join(' '), 600), spoken: clean(g.lines.map(l => l.spoken).join(' '), 800) }))
   if (!pairs.length) return []
-  const result = await providers.json('studio-script-check', `레퍼런스 대본의 한 구간(source)과, 그 구간을 다른 소재로 다시 쓴 구간(spoken)의 짝을 하나씩 대조합니다. 소재·단어·사실·문장 수·문장 길이가 다른 것은 당연하고 판정 기준이 아닙니다. spoken이 source가 시청자에게 하던 일(결과를 먼저 말하기, 습관을 찌르는 질문, 개수 예고, 하나씩 짚기, 항목 하나를 소개하고 이유를 대기, 앞 내용을 반전으로 잇기, 결과로 맺기, 행동 요청 같은 구간의 역할)을 같은 장치로 하는지만 봅니다. 그 일을 무엇으로 하는지(근거의 종류, 행동의 수단, 다루는 대상·사례·수치)는 소재라서 달라도 같은 일입니다. 역할이 바뀌었거나, 역할을 하지 않고 일반적인 설명·조언으로 바뀐 짝만 changed에 source와 spoken을 그대로 옮겨 적고 why에 무엇이 달라졌는지 한 줄로 씁니다. 같은 일을 하면 적지 않습니다.`,
+  const result = await providers.json('studio-script-check', `레퍼런스 대본의 한 구간(source)과, 그 구간을 다른 소재로 다시 쓴 구간(spoken)의 짝을 하나씩 대조합니다. 소재·단어·사실·문장 수·문장 길이가 다른 것은 당연하고 판정 기준이 아닙니다. spoken이 source가 시청자에게 하던 일(결과를 먼저 말하기, 습관을 찌르는 질문, 개수 예고, 하나씩 짚기, 항목 하나를 소개하고 이유를 대기, 앞 내용을 반전으로 잇기, 결과로 맺기, 행동 요청 같은 구간의 역할)을 같은 장치로 하는지만 봅니다. 그 일을 무엇으로 하는지(근거의 종류, 행동의 수단, 다루는 대상·사례·수치)는 소재라서 달라도 같은 일입니다. 시청자에게 무엇을 알려 주고 무엇을 아직 알려 주지 않는지는 장치입니다: source가 정체를 말하지 않고 가리키기만 한 것을 spoken이 그 구간에서 밝혔거나, source가 밝힌 것을 spoken이 감췄으면 장치가 바뀐 것입니다. 역할이 바뀌었거나, 역할을 하지 않고 일반적인 설명·조언으로 바뀐 짝만 changed에 source와 spoken을 그대로 옮겨 적고 why에 무엇이 달라졌는지 한 줄로 씁니다. 같은 일을 하면 적지 않습니다.`,
     { pairs }, [], segmentCheckSchema)
   return (Array.isArray(result?.changed) ? result.changed : []).map(m => ({ source: clean(m?.source, 120), spoken: clean(m?.spoken, 160), why: clean(m?.why, 160) })).filter(m => m.source && m.why).slice(0, 8)
 }
@@ -424,7 +477,7 @@ async function weakContent(providers, session, scripts, field = null) {
   // What the student answered with "알아서" or "모름" (answerAsk writes these onto the topic's facts).
   const notGiven = (session.topic?.facts || []).filter(f => /훅ai 재량|수강생이 모름/.test(String(f))).map(f => clean(f, 160)).slice(0, 6)
   const result = await providers.json('studio-script-content', `릴스 대본을 이 영상의 시청자 입장에서 읽고 내용의 값을 봅니다. topic은 영상의 주제, promise는 영상이 시청자에게 약속한 것, audience는 시청자, fieldAudience는 이 분야 시청자가 누구이고 무엇을 원하고 걱정하는지입니다(corrections가 있으면 수강생이 바로잡은 뜻이 먼저). 기준: ${CONTENT_PRINCIPLE}
-대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
+대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, 답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
     { topic: session.topic?.title, promise: session.thumbnail?.plan?.promise || session.topic?.promise || '', audience: session.thumbnail?.plan?.reader || session.topic?.audience || '', fieldAudience: field?.audience || '', ...correctionsContext(session), ...(notGiven.length ? { notGiven } : {}), scripts: texts }, [], contentCheckSchema).catch(() => null)
   return (Array.isArray(result?.weak) ? result.weak : []).map(m => ({ line: clean(m?.line, 160), why: clean(m?.why, 160) })).filter(m => m.line && m.why).slice(0, 8)
     .map(m => `알맹이가 약한 줄 "${m.line}": ${m.why}`)
@@ -554,14 +607,16 @@ export async function generateStage(deps, session, stage) {
     // Gaps: reference sentences no segment carries (code), then two independent reads: segments doing another job than
     // their reference segment, and lines that do not sound like this speaker talking.
     const gaps = async raw => {
-      const missing = [...uncoveredSentences(sentences, raw).map(line => `레퍼런스의 이 문장이 들어간 구간이 없음: "${line}"`), ...thinSegments(raw), ...longScript(raw)]
+      const missing = [...uncoveredSentences(sentences, raw).map(line => `레퍼런스의 이 문장이 들어간 구간이 없음: "${line}"`), ...thinSegments(raw)]
       if (missing.length) return missing
       const [changed, awkward, weak] = await Promise.all([changedSegments(providers, raw), awkwardLines(providers, raw), weakContent(providers, session, [segmentList(raw).flatMap(g => g.lines)], knowledge.fieldKnowledge)])
-      return [...changed.map(m => `구간 "${m.source}" → "${m.spoken}": ${m.why}`), ...awkward.map(m => `어색한 줄 "${m.line}": ${m.why}`), ...weak]
+      const reads = [...changed.map(m => `구간 "${m.source}" → "${m.spoken}": ${m.why}`), ...awkward.map(m => `어색한 줄 "${m.line}": ${m.why}`), ...weak]
+      // A draft whose flow and content hold is not written again for running long; one being written again anyway is told.
+      return reads.length ? [...reads, ...longScript(raw)] : []
     }
     // B and C do not wait for A: they are told to differ from the reference's shape, which A keeps.
     const [a, others] = await Promise.all([
-      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences }, { gaps, rounds: 2, best: true,
+      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 2, best: true,
         fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX }),
       draft(`${stagePrompts.script}\n${OTHER_VERSIONS}`, stageSchemas.script, {}, { ask: false, gaps: optionsContent, fix: WEAK_FIX }),
     ])
@@ -593,11 +648,9 @@ export async function generateStage(deps, session, stage) {
     return { value: { options, chosen: 0, edited: null, ...reviewed(result.reviews) }, placeholders }
   }
   if (stage === 'filming') {
-    const storyboard = (Array.isArray(raw.storyboard) ? raw.storyboard : []).map((s, i) => ({ scene: i + 1, seconds: seconds(s?.seconds), shot: clean(s?.shot, 200), action: clean(s?.action, 300), onScreen: clean(s?.onScreen, 60), spoken: clean(s?.spoken, 400) })).filter(s => s.action || s.spoken).slice(0, 10)
-    if (storyboard.length < 2) fail('STAGE_EMPTY', '스토리보드를 만들지 못했어요. 다시 시도해주세요.', 422)
-    const ep = raw.editingPlan || {}
-    return { value: { storyboard, location: clean(raw.location, 200), props: list(raw.props, 80, 10), camera: clean(raw.camera, 300), lighting: clean(raw.lighting, 200), editing: clean(raw.editing, 300), checklist: list(raw.checklist, 200, 6),
-      editingPlan: { subtitleStyle: clean(ep.subtitleStyle, 300), cuts: clean(ep.cuts, 300), transitions: clean(ep.transitions, 200), effects: clean(ep.effects, 300), sound: clean(ep.sound, 200), checklist: list(ep.checklist, 200, 6) } }, placeholders }
+    const value = normalizeFilming(raw)
+    if (!value) fail('STAGE_EMPTY', '스토리보드를 만들지 못했어요. 다시 시도해주세요.', 422)
+    return { value, placeholders }
   }
   if (stage === 'caption') {
     const options = (Array.isArray(raw.options) ? raw.options : []).map(o => ({ text: typeof o.text === 'string' ? o.text.normalize('NFC').trim().slice(0, 2200) : '', hashtags: list(o.hashtags, 40, 8).map(t => t.replace(/^#+/, '').replace(/\s+/g, '')), why: clean(o.why, 200) })).filter(o => o.text).slice(0, 3)
