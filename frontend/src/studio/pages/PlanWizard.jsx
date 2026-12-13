@@ -238,7 +238,7 @@ function PickHistory({ field, title, session, restore, top = false }) {
 // result or verdict), which comes as a whole sentence. One to a line, so two sentences do not run together.
 function FillNote({ items, before = '촬영', small = false }) {
   return <div className={`st-note st-note-warn${small ? ' st-small' : ''}`}><strong>{before} 전에 채워 주세요</strong>
-    <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>{items.map(p => <li key={p}>{p}</li>)}</ul></div>
+    <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>{items.map(p => <li key={p} style={{ listStyle: 'disc' }}>{p}</li>)}</ul></div>
 }
 // 저장 내역: every version of the script or caption, newest first, with the whole text so a student can read before loading one.
 const when = value => value ? new Date(value).toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : ''
