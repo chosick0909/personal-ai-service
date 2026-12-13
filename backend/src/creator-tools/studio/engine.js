@@ -258,7 +258,8 @@ const revisePrompt = stage => `지금은 '${({ thumbnail: '썸네일 카피', ho
 - reply: 2~4문장. 결과에 실제로 반영된 것만 말합니다. met이 false인 조건이 있으면 무엇을 못 지켰고 왜인지 그대로 말합니다. 질문이면 그 답.
 - chips: 지금 결과를 시청자가 더 끝까지 보게 만들 다음 수정 요청 0~3개. 이 기획안에서 가장 약한 곳(넘길 위험이 있는 줄, 더 구체적일 수 있는 장면, 흐릿한 약속)을 짚은 이 기획안만의 구체적인 요청으로 쓰고, 어느 기획안에나 붙는 일반 요청은 쓰지 않습니다.
 레퍼런스(sources)의 구조·짜임·성공 요인을 살려 달라는 요청이면, 레퍼런스 원문(sources.hook.original.opening, sources.structure.script)을 한 문장씩 대조해 구간의 수·순서와 각 문장이 하는 일·짜임을 그대로 세우고 각 자리를 이번 소재로 채웁니다(원칙 5·6). 대본의 첫 문장(part hook)도 대본의 일부로 고칩니다.
-규칙: 수강생이 고친 부분은 유지하고 요청한 부분만 바꿉니다. 수강생이 건 조건은 결과 전체에서 지킵니다. 없는 사실을 넣지 않습니다. 대본은 말하듯 짧게.`
+규칙: 수강생이 고친 부분은 유지하고 요청한 부분만 바꿉니다. 수강생이 건 조건은 결과 전체에서 지킵니다. 없는 사실을 넣지 않습니다. 대본은 말하듯 짧게.
+대본의 길이(초)를 말하거나 맞출 때는 어림하지 않고 셉니다: 수강생 화면의 '예상 초'는 spoken을 모두 이어 붙여 공백과 문장부호를 뺀 글자 수를 4.5로 나눈 값에 문장 수 × 0.3을 더한 것입니다. reply에서 말하는 초는 그렇게 센 값이어야 화면과 어긋나지 않습니다. 레퍼런스의 흐름을 따르지 않는 대본은 ${TOPIC_DURATION.targetMax}초 안쪽이 기준이므로, 길이를 걱정하는 말에는 이 기준으로 답하고 늘릴 때도 그 안에서 늘립니다(수강생이 더 길게를 분명히 원하면 그 말을 따릅니다).`
 
 // 촬영·편집 in the chat.  The plan is a whole (a scene, the camera that films it, the things to bring and the checks
 // all say the same shoot), so a revision comes back as the whole plan and replaces it when the student takes it.

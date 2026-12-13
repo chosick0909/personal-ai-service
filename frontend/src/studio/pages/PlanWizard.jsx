@@ -258,6 +258,12 @@ function PickHistory({ field, title, session, restore, top = false }) {
   </>
 }
 
+// A blank named in brackets is asked for only while it is still in the text in use: one the student has since written
+// out of the script (or that sits only in a version that is not the open one) kept being asked for.
+function openBlanks(session) {
+  const inUse = JSON.stringify([chosenOf(session.thumbnail), session.opening, session.script?.edited || session.script?.options?.[session.script?.chosen ?? 0]?.lines, session.filming, session.caption?.edited || chosenOf(session.caption)])
+  return (session.placeholders || []).filter(p => { const blanks = String(p).match(/\[[^\]\n]{1,30}\]/g); return !blanks || blanks.some(b => inUse.includes(b)) })
+}
 // What the student fills in before filming: a blank left in the text, or something only the speaker can say (their own
 // result or verdict), which comes as a whole sentence. One to a line, so two sentences do not run together.
 function FillNote({ items, before = '촬영', small = false }) {
@@ -450,7 +456,7 @@ function DoneStage({ session, onSaveFormula, save, version }) {
     {session.filming && <section className="st-card st-stack"><div className="st-card-head"><h3>촬영/편집</h3><button type="button" className="st-btn st-btn-sm" onClick={() => onSaveFormula('filming')}><Save size={15} />촬영/편집 공식 저장</button></div><ol className="st-board">{session.filming.storyboard.map(s => <li key={s.scene}><div className="st-board-top"><strong>#{s.scene}</strong><span>{s.seconds}초</span></div><strong>{s.shot}</strong><span>{s.action}</span></li>)}</ol>{session.memo && <p className="st-muted" style={{ whiteSpace: 'pre-wrap' }}>메모: {session.memo}</p>}</section>}
     {session.filming?.editingPlan && <section className="st-card st-stack"><div className="st-card-head"><h3>편집</h3></div><div className="st-kv"><span>자막</span><div>{session.filming.editingPlan.subtitleStyle}</div></div><div className="st-kv"><span>컷·템포</span><div>{session.filming.editingPlan.cuts}</div></div><div className="st-kv"><span>효과</span><div>{session.filming.editingPlan.effects}</div></div><div className="st-kv"><span>사운드</span><div>{session.filming.editingPlan.sound}</div></div></section>}
     {cap && <section className="st-card st-stack"><div className="st-card-head"><h3>캡션</h3><div className="st-row"><CopyButton text={`${cap.text}\n\n${(cap.hashtags || []).map(t => `#${t}`).join(' ')}`} /><button type="button" className="st-btn st-btn-sm" onClick={() => onSaveFormula('caption')}><Save size={15} />캡션 공식 저장</button></div></div><p style={{ whiteSpace: 'pre-wrap' }}>{cap.text}</p><p style={{ color: 'var(--st-accent-text)' }}>{(cap.hashtags || []).map(t => `#${t}`).join(' ')}</p></section>}
-    {session.placeholders?.length > 0 && <FillNote items={session.placeholders} />}
+    {openBlanks(session).length > 0 && <FillNote items={openBlanks(session)} />}
   </div>
 }
 
@@ -625,7 +631,7 @@ export default function PlanWizard({ sessionId }) {
         : session.stage === 'filming' ? <FilmingStage session={session} save={save} />
         : session.stage === 'caption' ? <CaptionStage key={`${version}-${session.caption.chosen}-${session.caption.edited ? 'e' : 'o'}-${session.caption.history?.length || 0}`} session={session} save={save} />
         : <DoneStage session={session} onSaveFormula={saveFormula} save={save} version={version} />}
-      {session.placeholders?.length > 0 && session.stage !== 'done' && session.stage !== 'topic' && <FillNote items={session.placeholders} before={carousel ? '올리기' : '촬영'} small />}
+      {(carousel ? session.placeholders || [] : openBlanks(session)).length > 0 && session.stage !== 'done' && session.stage !== 'topic' && <FillNote items={carousel ? session.placeholders : openBlanks(session)} before={carousel ? '올리기' : '촬영'} small />}
       {session.stage !== 'done' && !generating && <div className="st-wizard-foot">
         {idx > 0 && <button type="button" className="st-btn st-btn-ghost st-btn-big" onClick={() => toStage(ORDER[idx - 1])}><ArrowLeft size={20} />이전</button>}
         {session.stage !== 'topic' && session.stage !== 'design' && stageReady && <button type="button" className="st-btn st-btn-ghost st-btn-big" onClick={() => toStage(session.stage, true)}><RotateCcw size={18} />다시</button>}
