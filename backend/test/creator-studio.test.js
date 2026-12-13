@@ -770,6 +770,20 @@ test('only the script version a finding points at is written again; the versions
   assert.deepEqual(one.writes[1].input.draft.keep.map(o => o.label), ['가', '다'], 'the others go along so the new one differs from them')
   assert.deepEqual(one.value.options.map(o => o.lines[1].spoken), [first[0].lines[1].spoken, fixed.lines[1].spoken, first[2].lines[1].spoken], 'the new version takes its place; the others are untouched')
   assert.ok(!('review' in one.value), 'a student\'s plan holds the finished script alone')
+  // What only the student can give is no reason to write again: the writer keeps it out of its findings and the reader is
+  // told what was left to 훅ai.
+  assert.match(one.writes[0].instructions, /수강생만 줄 수 있는 재료[^.]*다시 써도 없앨 수 없으므로 check\.swipeRisks에 적지 않습니다/)
+  assert.match(one.writes[0].instructions, /무엇을 채우면 되는지를 placeholders에 짧게 적습니다/)
+  const read = one.calls.find(c => c.op === 'studio-script-content')
+  assert.ok(!('notGiven' in read.input), 'nothing was left to 훅ai here')
+  session.topic.facts = ['picks: 훅ai 재량(수강생이 맡김) — 알아서 해주세요', '한 달에 두 번 올린다']
+  try {
+    const left = await run([], [])
+    const reader = left.calls.find(c => c.op === 'studio-script-content')
+    assert.deepEqual(reader.input.notGiven, ['picks: 훅ai 재량(수강생이 맡김) — 알아서 해주세요'])
+    assert.match(reader.instructions, /화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고/)
+    assert.equal(left.writes.length, 1, 'a draft with nothing found is not written again')
+  } finally { session.topic.facts = [] }
   // 점검 전 초안: on the plans of the account that looks after quality, the draft sent back and what was found stay to be read.
   process.env.CREATOR_RECOMMENDER_IDS = 'u1'
   try {

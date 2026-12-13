@@ -282,7 +282,10 @@ const PROVEN_NOTE = 'provenFormulas는 훅ai가 성공 릴스를 매일 공부�
 // The course's storytelling templates as the hook and script stages read them.
 const storyTemplates = () => STORY_TEMPLATES.map(t => ({ title: t.title, when: t.when, flow: t.lines.map(l => `${l.name}(${l.purpose}): ${l.template}`) }))
 // Self-check before finishing: the lines a viewer would swipe away on. What is still left after fixing triggers one rewrite.
-const SWIPE_CHECK = '다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. 넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다.'
+// What a rewrite cannot mend is kept out of it: with the picks left to 훅ai, the writer noted on all three versions that
+// "the verdicts are other buyers', not the speaker's", and all three were written again to the same end. It goes to the
+// student as a thing to fill in before filming.
+const SWIPE_CHECK = '다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. 넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다. 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아서 생긴 아쉬움은 다시 써도 없앨 수 없으므로 check.swipeRisks에 적지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.'
 // Students keep reshaping the script in chat after the topic and cover were picked, so the script can end up telling
 // another story than the topic. Stages after the script follow what the video will actually say.
 const SCRIPT_IS_FINAL = `대본(script)은 수강생이 마지막으로 다듬어 확정한 영상의 실제 내용입니다. 주제(topic)·brief·썸네일·첫 문장이 대본과 다른 소재나 다른 이야기를 하고 있으면, 대본을 고치는 동안 방향이 바뀐 것이니 대본을 따르고, 대본에 없는 앞 단계의 소재·약속은 가져오지 않습니다.`
@@ -418,9 +421,11 @@ const contentCheckSchema = obj({ weak: arr(obj({ line: str, why: str })) })
 async function weakContent(providers, session, scripts, field = null) {
   const texts = scripts.map(lines => lines.map(l => clean(l?.spoken, 400)).filter(Boolean)).filter(lines => lines.length)
   if (!texts.length) return []
+  // What the student answered with "알아서" or "모름" (answerAsk writes these onto the topic's facts).
+  const notGiven = (session.topic?.facts || []).filter(f => /훅ai 재량|수강생이 모름/.test(String(f))).map(f => clean(f, 160)).slice(0, 6)
   const result = await providers.json('studio-script-content', `릴스 대본을 이 영상의 시청자 입장에서 읽고 내용의 값을 봅니다. topic은 영상의 주제, promise는 영상이 시청자에게 약속한 것, audience는 시청자, fieldAudience는 이 분야 시청자가 누구이고 무엇을 원하고 걱정하는지입니다(corrections가 있으면 수강생이 바로잡은 뜻이 먼저). 기준: ${CONTENT_PRINCIPLE}
-대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. 값이 있는 줄은 적지 않습니다.`,
-    { topic: session.topic?.title, promise: session.thumbnail?.plan?.promise || session.topic?.promise || '', audience: session.thumbnail?.plan?.reader || session.topic?.audience || '', fieldAudience: field?.audience || '', ...correctionsContext(session), scripts: texts }, [], contentCheckSchema).catch(() => null)
+대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
+    { topic: session.topic?.title, promise: session.thumbnail?.plan?.promise || session.topic?.promise || '', audience: session.thumbnail?.plan?.reader || session.topic?.audience || '', fieldAudience: field?.audience || '', ...correctionsContext(session), ...(notGiven.length ? { notGiven } : {}), scripts: texts }, [], contentCheckSchema).catch(() => null)
   return (Array.isArray(result?.weak) ? result.weak : []).map(m => ({ line: clean(m?.line, 160), why: clean(m?.why, 160) })).filter(m => m.line && m.why).slice(0, 8)
     .map(m => `알맹이가 약한 줄 "${m.line}": ${m.why}`)
 }
