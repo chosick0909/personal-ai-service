@@ -477,9 +477,10 @@ test('a topic that picks among many products is looked up for real candidates by
   const { researchTopic, kindPrompt, TOPIC_KINDS } = await import('../src/creator-tools/studio/research.js')
   assert.ok(TOPIC_KINDS.includes('picks'))
   assert.match(kindPrompt, /실제 제품·장소의 이름이 나와야 하면 experience가 아니라 picks/, 'told as the speaker\'s own story, it still needs names')
+  const scopes = []
   const searches = []
-  const client = () => ({ responses: { create: async ({ input }) => { searches.push(input.split('\n')[1])
-    return { output_text: JSON.stringify({ findings: /후기/.test(input.split('\n')[1]) ? [{ text: '칸막이 정리함은 서랍 치수를 재고 사야 한다는 후기가 많다', source: 'https://blog.example.com/r', official: false }]
+  const client = () => ({ responses: { create: async ({ input }) => { searches.push(input.split('\n')[1]); scopes.push(input.split('\n')[2])
+    return { output_text: JSON.stringify({ findings: /사서 써 본/.test(input.split('\n')[1]) ? [{ text: '칸막이 정리함은 서랍 치수를 재고 사야 한다는 후기가 많다', source: 'https://blog.example.com/r', official: false }]
       : [{ text: '칸막이 정리함 2,000원: 서랍 안을 칸으로 나눈다', source: 'https://shop.example.com/1', official: true }, { text: '배수구 거름망 1,000원: 30매', source: 'https://seller.example.com/2', official: false }] }), output: [] } } } })
   const providers = { call: (_p, _op, fn) => fn(), json: async op => op === 'studio-research-kind' ? { kind: 'picks', subject: '살림 용품 추천', searchName: '생활용품 매장' }
     : { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [1] } }
@@ -487,6 +488,7 @@ test('a topic that picks among many products is looked up for real candidates by
   assert.equal(research.kind, 'picks')
   assert.equal(searches.length, 2)
   assert.match(searches[0], /정확한 이름, 가격/); assert.match(searches[1], /사서 써 본/)
+  assert.ok(scopes.every(line => /범위\(어디에서 파는 것인지/.test(line) && !/주제가 묻는 것에 답이 되는 내용만/.test(line)), 'a candidate has to be in the range the topic picks from; no page states the topic\'s answer')
   assert.deepEqual(research.facts, ['칸막이 정리함 2,000원: 서랍 안을 칸으로 나눈다', '(판매처·후기 정보) 배수구 거름망 1,000원: 30매'], 'every candidate found stays, each marked by where it was read')
   assert.deepEqual(research.reviews, ['칸막이 정리함은 서랍 치수를 재고 사야 한다는 후기가 많다'])
 })

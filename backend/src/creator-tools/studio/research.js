@@ -32,6 +32,12 @@ const ON_TOPIC = '주제가 묻는 것에 답이 되는 내용만 찾습니다. 
 // The viewers are in Korea: a search that leaned on a platform's global help pages brought back features that are not
 // open there, and the script then had to tell viewers to "check whether it works for you" line after line.
 const FOR_VIEWER = '이 영상의 시청자는 한국에 사는 사람입니다. 한국에서 지금 실제로 쓸 수 있고 통하는 내용을 한국어 자료에서 먼저 찾고, 한국 시청자가 쓸 수 없거나 쓸 수 있는지 확인되지 않는 것은 넣지 않습니다.'
+// A topic that picks among many is answered by the speaker's own judgement, so no page states its answer. Held to
+// ON_TOPIC ("only what the source gives as the topic's answer"), the search for candidates came back with one item.
+// What a candidate has to meet is the range the topic picks from.
+const IN_RANGE = '후보와 후기는 주제와 brief가 가리키는 범위(어디에서 파는 것인지, 어떤 쓰임새·상황의 것인지) 안에 있으면 넣습니다. 그 후보가 주제의 결론에 맞는지(꼽을 만한지, 오래 쓰는지)는 출처가 직접 말하지 않아도 됩니다: 그 판단은 영상의 화자와 후기가 합니다. 범위 밖의 것(다른 곳에서 파는 것, 주제와 다른 쓰임새의 것)은 주제의 낱말이 겹쳐도 넣지 않습니다.'
+// Searches that go by their own scope rule in place of ON_TOPIC.
+const SCOPE = { picks: IN_RANGE }
 const SEARCHES = {
   product: [
     ['facts', '이 제품의 공식 정보를 찾습니다: 무엇을 하는 제품인지, 구성품(본품과 함께 들어 있는 도구·증정품), 제조사가 안내하는 사용법, 주요 성분·특징. 브랜드 공식몰과 판매 상세페이지를 우선 보고, 판매처마다 다르게 적힌 것은 그대로 구분합니다.'],
@@ -44,8 +50,8 @@ const SEARCHES = {
   // A topic that picks among many: the plan needs real candidates by name. Looked up as a story of the speaker's own,
   // it came back as what people say about shopping there, and the student was asked to name every item.
   picks: [
-    ['facts', '이 범위 안에서 영상에 실제로 넣을 수 있는 후보를 찾습니다: 지금 팔리고 있는(운영 중인) 제품·장소의 정확한 이름, 가격, 무엇을 하는 것인지, 크기·규격·호환처럼 사기 전에 확인해야 하는 사실. 공식몰·판매 상세페이지처럼 이름과 가격이 확인되는 자료를 우선하고, 후보 하나를 이름과 함께 한 문장으로 적습니다. 주제와 brief가 가리키는 쓰임새·상황에 맞는 후보를 서로 다른 쓰임에서 고르게 찾고, 단종·품절이 확인된 것은 넣지 않습니다.'],
-    ['reviews', '이 범위의 제품·장소를 실제로 사서 써 본(가 본) 사람들의 후기를 찾습니다(쇼핑몰 구매 후기, 블로그·커뮤니티 사용기). 어떤 것에 대한 말인지 이름이 드러나게, 오래 쓰게 된 이유, 금방 안 쓰게 된 이유, 사기 전에 확인할 점을 후기 속 말투 그대로 짧게 정리합니다. 한 사람만 한 말보다 여러 후기에서 되풀이되는 것을 우선합니다.'],
+    ['facts', '이 범위 안에서 영상에 실제로 넣을 수 있는 후보를 찾습니다: 지금 팔리고 있는(운영 중인) 제품·장소의 정확한 이름, 가격, 무엇을 하는 것인지, 크기·규격·호환처럼 사기 전에 확인해야 하는 사실. 영상 한 편이 그 가운데서 골라 쓸 수 있게 서로 다른 후보를 여덟 개 넘게 찾고, 후보 하나를 이름과 함께 한 문장으로 적습니다. 공식몰·판매 상세페이지에서 이름과 가격이 확인되면 그것을 쓰고, 거기서 읽히지 않으면 제품의 이름과 가격을 적어 둔 구매 후기·소개 글에서 찾아 official을 false로 둡니다. 주제와 brief가 가리키는 쓰임새 안에서 서로 다른 쓰임의 후보를 고르게 찾고, 단종·품절이 확인된 것은 넣지 않습니다.'],
+    ['reviews', '이 범위의 제품·장소를 실제로 사서 써 본(가 본) 사람들의 후기를 찾습니다(쇼핑몰 구매 후기, 블로그·커뮤니티 사용기). 어떤 것에 대한 말인지 이름이 드러나게, 오래 쓰게 된 이유, 금방 안 쓰게 된 이유, 사기 전에 확인할 점을 후기 속 말투 그대로 짧게 정리합니다. 한 제품·장소에 대한 말은 한 문장으로 묶고, 서로 다른 것에 대한 후기를 고르게 찾습니다. 한 사람만 한 말보다 여러 후기에서 되풀이되는 것을 우선합니다.'],
   ],
   information: [
     // A health topic that promised a method came back as cautions and limits only (when to stop, who should not), and the
@@ -92,7 +98,7 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   const model = process.env.OPENAI_SEARCH_MODEL?.trim() || getOpenAIModels().variationModel
   // The searches for one topic run side by side; one that fails leaves the others.
   const results = await Promise.all(SEARCHES[kind].map(([part, task]) => providers.call('openai', `studio-research-${part}`, () => client().responses.create({
-    model, tools: [{ type: 'web_search', search_context_size: 'high' }], input: `숏폼 릴스 기획에 쓸 자료를 웹에서 조사합니다. 대본은 쓰지 않습니다.\n${task}\n${ON_TOPIC}\n${FOR_VIEWER}\n${OUTPUT}\n\n${target}`,
+    model, tools: [{ type: 'web_search', search_context_size: 'high' }], input: `숏폼 릴스 기획에 쓸 자료를 웹에서 조사합니다. 대본은 쓰지 않습니다.\n${task}\n${SCOPE[kind] || ON_TOPIC}\n${FOR_VIEWER}\n${OUTPUT}\n\n${target}`,
   })).then(response => ({ part, items: findings(parseModelJson(response?.output_text || '')), cites: citations(response) })).catch(() => ({ part, items: [], cites: [] }))))
   const found = results.filter(r => r.part === 'facts').flatMap(r => r.items).slice(0, 10)
   const reviewItems = results.filter(r => r.part === 'reviews').flatMap(r => r.items).slice(0, 8)
