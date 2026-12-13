@@ -16,10 +16,12 @@ const URL_RE = /https:\/\/[^\s<>"')]+/g
 
 // What kind of topic it is decides where to look: a product needs its sales page and real buyers' reviews,
 // a health or information topic needs authoritative sources, a place or service its official page and visitors' reviews.
-export const TOPIC_KINDS = ['product', 'place_service', 'information', 'experience', 'other']
+export const TOPIC_KINDS = ['product', 'place_service', 'picks', 'information', 'experience', 'other']
+// Kinds whose topic is a thing with a name: everything found about it stays, and is marked as a seller's or buyer's word.
+const NAMED = new Set(['product', 'place_service', 'picks'])
 export const kindSchema = { type: 'object', additionalProperties: false, required: ['kind', 'subject', 'searchName'], properties: {
   kind: { type: 'string', enum: TOPIC_KINDS }, subject: { type: 'string' }, searchName: { type: 'string' } } }
-export const kindPrompt = `brief(수강생이 쓴 글)와 topic이 다루는 대상을 보고 유형을 고릅니다. corrections가 있으면 수강생이 직접 바로잡은 뜻이니 그 뜻으로 읽습니다. product: 특정 제품(화장품·식품·생활용품·전자기기 등). place_service: 가게·장소·병원·숙소·앱·강의 같은 서비스. information: 건강·돈·생활 정보나 방법처럼 사실이 중요한 주제. experience: 화자의 경험·일상·이야기가 중심. other: 그 밖. subject는 대상 한 줄, searchName은 검색창에 넣을 정확한 이름(브랜드+제품명처럼).`
+export const kindPrompt = `brief(수강생이 쓴 글)와 topic이 다루는 대상을 보고 유형을 고릅니다. corrections가 있으면 수강생이 직접 바로잡은 뜻이니 그 뜻으로 읽습니다. product: 특정 제품(화장품·식품·생활용품·전자기기 등). place_service: 가게·장소·병원·숙소·앱·강의 같은 서비스. picks: 제품이나 장소 하나가 아니라, 어느 매장·브랜드·분류 안의 여러 제품·장소 가운데 무엇을 꼽느냐가 내용인 주제(추천·비교·모음, 사서 써 본 것들을 가르는 이야기). 화자의 경험으로 풀어 가는 주제라도 영상에 실제 제품·장소의 이름이 나와야 하면 experience가 아니라 picks입니다. information: 건강·돈·생활 정보나 방법처럼 사실이 중요한 주제. experience: 화자의 경험·일상·이야기가 중심. other: 그 밖. subject는 대상 한 줄, searchName은 검색창에 넣을 정확한 이름(브랜드+제품명처럼, picks는 고를 범위가 되는 매장·브랜드·분류의 이름).`
 
 const OUTPUT = '결과는 JSON 하나로만: {"findings":[{"text":"찾은 내용 하나(한 문장)","source":"그 내용을 확인한 페이지 주소","official":true}]} official은 제조사·브랜드 공식몰·공식 페이지·공공기관이면 true, 판매처·후기·블로그·커뮤니티면 false. 광고성 과장과 출처를 확인할 수 없는 수치는 넣지 않고, 찾지 못하면 빈 배열로 둡니다.'
 // A search that only matched the topic's words brought back rules and policy notes next to the topic (a reel on
@@ -38,6 +40,12 @@ const SEARCHES = {
   place_service: [
     ['facts', '이 장소·서비스의 공식 정보를 찾습니다: 무엇을 제공하는지, 이용 방법, 위치·운영 방식처럼 확인된 사실.'],
     ['reviews', '실제 이용자·방문자 후기를 찾습니다. 자주 나오는 좋은 점, 아쉬운 점, 이용 요령, 가기 전에 망설인 이유를 후기 속 말투 그대로 짧게 정리합니다.'],
+  ],
+  // A topic that picks among many: the plan needs real candidates by name. Looked up as a story of the speaker's own,
+  // it came back as what people say about shopping there, and the student was asked to name every item.
+  picks: [
+    ['facts', '이 범위 안에서 영상에 실제로 넣을 수 있는 후보를 찾습니다: 지금 팔리고 있는(운영 중인) 제품·장소의 정확한 이름, 가격, 무엇을 하는 것인지, 크기·규격·호환처럼 사기 전에 확인해야 하는 사실. 공식몰·판매 상세페이지처럼 이름과 가격이 확인되는 자료를 우선하고, 후보 하나를 이름과 함께 한 문장으로 적습니다. 주제와 brief가 가리키는 쓰임새·상황에 맞는 후보를 서로 다른 쓰임에서 고르게 찾고, 단종·품절이 확인된 것은 넣지 않습니다.'],
+    ['reviews', '이 범위의 제품·장소를 실제로 사서 써 본(가 본) 사람들의 후기를 찾습니다(쇼핑몰 구매 후기, 블로그·커뮤니티 사용기). 어떤 것에 대한 말인지 이름이 드러나게, 오래 쓰게 된 이유, 금방 안 쓰게 된 이유, 사기 전에 확인할 점을 후기 속 말투 그대로 짧게 정리합니다. 한 사람만 한 말보다 여러 후기에서 되풀이되는 것을 우선합니다.'],
   ],
   information: [
     // A health topic that promised a method came back as cautions and limits only (when to stop, who should not), and the
@@ -92,14 +100,14 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   // A second reader takes out what the search brought back beside the topic (the searcher, asked to stay on topic,
   // still returned disclosure rules with "so this is what they have in common" written on the end). A product or a
   // place is itself the topic, so everything found about it stays.
-  const off = kind === 'product' || kind === 'place_service' || !Array.isArray(summary?.offTopic) ? [] : summary.offTopic
+  const off = NAMED.has(kind) || !Array.isArray(summary?.offTopic) ? [] : summary.offTopic
   const factItems = found.filter((_, n) => !off.includes(n))
   return {
     brief,
     kind,
     subject: clean(plan?.subject, 200),
     // Facts say where they come from, so a seller's wording is not mistaken for the maker's instructions.
-    facts: factItems.map(f => f.official ? f.text : `(${kind === 'product' || kind === 'place_service' ? '판매처·후기 정보' : '경험담·커뮤니티 글'}) ${f.text}`),
+    facts: factItems.map(f => f.official ? f.text : `(${NAMED.has(kind) ? '판매처·후기 정보' : '경험담·커뮤니티 글'}) ${f.text}`),
     reviews: reviewItems.map(r => r.text),
     unconfirmed: list(summary?.unconfirmed, 200, 5),
     viewerQuestions: list(summary?.viewerQuestions, 200, 5),

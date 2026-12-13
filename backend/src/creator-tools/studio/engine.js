@@ -10,6 +10,7 @@ import { COVER_PRINCIPLES, COVER_PRINCIPLE_NAMES, coverHint, SCRIPT_PRINCIPLES, 
 import { fieldKnowledge } from './knowledge.js'
 import { libraryEntry, coverKnowledge, provenFormulas } from './formula-study.js'
 import { prepareTopic, researchFresh } from './research.js'
+import { canRecommend } from './access.js'
 import { STORY_TEMPLATES } from './story-templates.js'
 import { planWait } from './plan-desk.js'
 
@@ -435,6 +436,10 @@ export function flaggedOptions(raw, found) {
   }
   return hit.size < options.length ? [...hit].sort((a, b) => a - b) : null
 }
+// A draft as its versions' spoken lines, for 점검 전 초안: a script of options, or version A written as segments.
+const draftVersions = raw => Array.isArray(raw?.options)
+  ? raw.options.map(o => ({ label: clean(o?.label, 40), lines: (Array.isArray(o?.lines) ? o.lines : []).map(l => clean(l?.spoken, 400)).filter(Boolean) }))
+  : [{ label: '레퍼런스 공식 그대로', lines: segmentList(raw).flatMap(g => g.lines).map(l => clean(l?.spoken, 400)).filter(Boolean) }]
 const WEAK_FIX = ' 알맹이가 약한 줄은 그 자리가 하는 일과 장치는 그대로 두고, 이 시청자가 몰랐거나 자기 얘기라고 느낄 구체적인 내용(눈에 보이는 행동·장면·숫자, 대부분이 하는 것과의 차이)으로 바꿔 채웁니다. 설명을 덧붙이는 것이 아니라 내용을 바꾸는 것이므로 그 줄과 전체의 분량은 늘리지 않습니다. 구체적으로 쓰려고 수강생이 주지 않은 경험·수치·사실을 지어내지 않습니다(원칙 2).'
 const STRUCTURAL_GAP = /^(레퍼런스의 이 문장이 들어간 구간이 없음|구간의 말이 원문 분량의 절반에 못 미침|전체 분량이 레퍼런스보다 김)/
 // Segments whose script says far less than the reference segment did: the job of the lines left out is not done.
@@ -494,6 +499,8 @@ export async function generateStage(deps, session, stage) {
     // Each rewrite is checked again, up to the rounds this draft allows. With best, the last rewrite is checked too and
     // the draft with the fewest findings is kept: a rewrite can fix one thing and break another.
     const tried = []
+    // 점검 전 초안: each draft the reads sent back, what they found in it and which versions were written again.
+    const reviews = []
     for (let round = 0; round <= rounds; round++) {
       if (round === rounds && !best) break
       const found = raw.check ? [...list(raw.check.referenceTraces, 80, 6), ...list(raw.check.unprovidedFacts, 80, 6), ...(stage === 'script' ? list(raw.check.swipeRisks, 120, 6).map(r => `시청자가 넘길 줄: ${r}`) : [])] : []
@@ -507,14 +514,17 @@ export async function generateStage(deps, session, stage) {
       // Script versions: only the versions a finding points at are written again. The others passed the same reads, so
       // writing all of them anew took the time twice and could lose a version that was already good.
       const hit = stage === 'script' ? flaggedOptions(raw, found) : null
+      const review = { found: found.map(f => clean(f, 300)).slice(0, 12), versions: draftVersions(raw), rewrote: null }
+      if (stage === 'script') reviews.push(review)
       if (hit) {
-        const drafts = raw.options.map(o => ({ label: clean(o?.label, 40), lines: (Array.isArray(o?.lines) ? o.lines : []).map(l => clean(l?.spoken, 400)).filter(Boolean) }))
+        const drafts = review.versions
         const again = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft)을 점검했더니 draft.rewrite의 안에서 다음이 걸렸습니다: ${found.join(' / ')}. draft.rewrite의 안만 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다. draft.keep의 안은 점검을 통과해 그대로 쓰는 안이므로 다시 쓰지 않고, 새로 쓰는 안은 그 안들과 첫 문장 유형과 전개가 겹치지 않게 합니다. options에는 새로 쓴 안만 draft.rewrite와 같은 순서로 담습니다.${fix}`,
           { ...input, draft: { rewrite: hit.map(i => drafts[i]), keep: drafts.filter((_, i) => !hit.includes(i)) } }, schema, shared)
         const got = Array.isArray(again?.options) ? again.options : []
         // The answer holds exactly the versions asked for: they take their places. Every version written anew is a full
         // rewrite already. Anything else falls to the full rewrite below.
         if (got.length === hit.length) {
+          review.rewrote = hit
           raw = { ...raw, check: again.check, options: raw.options.map((o, i) => hit.includes(i) ? got[hit.indexOf(i)] : o), placeholders: [...new Set([...list(raw.placeholders, 120, 12), ...list(again.placeholders, 120, 12)])] }
           continue
         }
@@ -523,10 +533,13 @@ export async function generateStage(deps, session, stage) {
       raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안을 점검했더니 다음이 걸렸습니다: ${found.join(' / ')}. ${stage === 'thumbnail' ? '이 단계의 쓰는 기준' : stage === 'script' ? '이 단계의 기준과 원칙 7' : '원칙 7'}을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다.${fix}`, input, schema, shared)
     }
     if (best && tried.length) raw = tried.reduce((keep, t) => t.findings <= keep.findings ? t : keep).raw
-    return { raw }
+    return { raw, reviews }
   }
   // A reference reel's script: A follows its flow segment by segment, written apart from the other two versions,
   // so writing three versions at once cannot reshape it. B and C are then written as other ways to tell the topic.
+  // 점검 전 초안 is kept only on the plans of the accounts that look after 훅ai's quality (지영): what the reads sent back,
+  // to judge by eye whether they ask too much. Students' plans hold the finished script alone.
+  const reviewed = reviews => canRecommend(session.user_id) && reviews?.length ? { review: reviews.slice(0, 4).map(r => ({ ...r, at: new Date().toISOString() })) } : {}
   const optionsContent = raw => weakContent(providers, session, (Array.isArray(raw.options) ? raw.options : []).map(o => Array.isArray(o?.lines) ? o.lines : []), knowledge.fieldKnowledge)
   const sentences = stage === 'script' ? referenceSentences(resolved) : null
   if (sentences) {
@@ -550,7 +563,7 @@ export async function generateStage(deps, session, stage) {
     // A version A too short to be a script is dropped rather than failing the other two with it.
     const options = [...(lines.length >= 2 ? [{ label: '레퍼런스 공식 그대로', why: clean(a.raw.why, 200), lines, reference: true }] : []), ...rest]
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
-    return { value: { options, chosen: 0, edited: null }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...list(others.raw.placeholders, 120, 12)])].slice(0, 12) }
+    return { value: { options, chosen: 0, edited: null, ...reviewed([...(a.reviews || []), ...(others.reviews || [])]) }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...list(others.raw.placeholders, 120, 12)])].slice(0, 12) }
   }
   const result = await draft(stagePrompts[stage], stageSchemas[stage], {}, stage === 'script' ? { gaps: optionsContent, fix: WEAK_FIX } : {})
   if (result.asks) return { questions: result.asks, placeholders: [] }
@@ -569,7 +582,7 @@ export async function generateStage(deps, session, stage) {
     const options = (Array.isArray(raw.options) ? raw.options : []).map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 3)
       .map((o, i) => fromReference && i === 0 ? { ...o, label: '레퍼런스 공식 그대로', reference: true } : o)
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
-    return { value: { options, chosen: 0, edited: null }, placeholders }
+    return { value: { options, chosen: 0, edited: null, ...reviewed(result.reviews) }, placeholders }
   }
   if (stage === 'filming') {
     const storyboard = (Array.isArray(raw.storyboard) ? raw.storyboard : []).map((s, i) => ({ scene: i + 1, seconds: seconds(s?.seconds), shot: clean(s?.shot, 200), action: clean(s?.action, 300), onScreen: clean(s?.onScreen, 60), spoken: clean(s?.spoken, 400) })).filter(s => s.action || s.spoken).slice(0, 10)

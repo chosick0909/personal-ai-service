@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, Check, Paperclip, RotateCcw, Send, Sparkles, Printer, Save, X, MessageSquareText, ChevronUp, PanelRightClose, GripVertical, ChevronDown, History, Star, Play, Plus, GalleryHorizontalEnd } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Paperclip, RotateCcw, Send, Sparkles, Printer, Save, X, MessageSquareText, ChevronUp, PanelRightClose, GripVertical, ChevronDown, History, ScanSearch, Star, Play, Plus, GalleryHorizontalEnd } from 'lucide-react'
 import { useStudio } from '../context'
 import { toTop } from '../scroll'
 import { studio, stagesFor, SLOT_LABELS, readMaterials } from '../api'
@@ -251,6 +251,28 @@ function HistoryModal({ title, versions, onClose }) {
     </div>
   </div>
 }
+// 점검 전 초안 (the plans of the account that looks after 훅ai's quality only; the server leaves it off everyone else's):
+// the script as it was first written, what the reads found in it, and which versions were then written again.
+function ReviewModal({ reviews, onClose }) {
+  return <div className="st-modal" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="st-modal-box st-versions" role="dialog" aria-label="점검 전 초안">
+      <div className="st-row" style={{ justifyContent: 'space-between' }}><div><h2><ScanSearch size={22} /> 점검 전 초안</h2><p className="st-muted">훅ai가 처음 쓴 대본과 점검에서 걸린 점이에요. 이 계정에서만 보여요.</p></div><button type="button" className="st-icon-btn" aria-label="닫기" onClick={onClose}><X size={20} /></button></div>
+      {reviews.map((r, n) => <div className="st-stack" key={n}>
+        <article className="st-version">
+          <div className="st-version-head"><strong>걸린 점 {r.found.length}개</strong><span className="st-muted st-small">{when(r.at)}</span></div>
+          <pre className="st-version-text">{r.found.map((f, i) => `${i + 1}. ${f}`).join('\n')}</pre>
+        </article>
+        {r.versions.map((v, i) => { const again = !r.rewrote || r.rewrote.includes(i); return <article className="st-version" key={i}>
+          <div className="st-version-head">
+            <div className="st-row" style={{ gap: 8, flexWrap: 'wrap' }}><strong>{v.label || `${i + 1}안`}</strong><span className={`st-pill ${again ? 'st-pill-gray' : 'st-pill-green'}`}>{again ? '다시 씀' : '통과 · 그대로 둠'}</span></div>
+            <span className="st-muted st-small">{v.lines.join('').replace(/\s+/g, '').length} 글자</span>
+          </div>
+          <pre className="st-version-text">{v.lines.join('\n')}</pre>
+        </article> })}
+      </div>)}
+    </div>
+  </div>
+}
 const scriptText = lines => (lines || []).map(l => l.spoken).join('\n')
 // Same character-count estimate as the old 대본작업실, recomputed from the words as they are typed.
 const totalSeconds = lines => (lines || []).reduce((sum, l) => sum + estimateLineSeconds(l.spoken), 0)
@@ -260,6 +282,7 @@ const captionText = c => c ? `${c.text || ''}${c.hashtags?.length ? `\n\n${c.has
 function ScriptEditor({ session, save, onQuick, title = '대본' }) {
   const s = session.script
   const [lines, setLines] = useState(s.edited || s.options[s.chosen ?? 0]?.lines || [])
+  const [showReview, setShowReview] = useState(false)
   const debounced = useDebouncedSave(v => save({ script: { edited: v } }))
   const edit = (i, patch) => setLines(ls => { const next = ls.map((l, j) => j === i ? { ...l, ...patch, seconds: estimateLineSeconds(patch.spoken ?? l.spoken) } : l); debounced(next); return next })
   const total = totalSeconds(lines)
@@ -304,7 +327,7 @@ function ScriptEditor({ session, save, onQuick, title = '대본' }) {
   const versions = [{ note: s.edited ? '직접 수정' : OPTION_NAME[s.chosen ?? 0], at: session.updatedAt, text: scriptText(lines) },
     ...(s.history || []).map((h, i) => ({ note: h.note, at: h.at, text: scriptText(h.value), load: () => save({ script: { restore: i } }) }))]
   return <section className="st-card st-stack st-editor-anchor" id={title === '대본' ? 'st-script-editor' : undefined}>
-    <div className="st-card-head"><h3>{title} <span className="st-pill st-pill-gray" style={{ marginLeft: 6 }}>예상 {total}초</span></h3><div className="st-row"><CopyButton text={lines.map(l => l.spoken).join('\n')} />{s.history?.length > 0 && <><button type="button" className="st-btn st-btn-sm" onClick={() => setShowHistory(true)}><History size={15} />저장 내역 · {s.history.length + 1}</button><TopAction><button type="button" className="st-btn st-btn-sm" onClick={() => setShowHistory(true)}><History size={15} />저장 내역 · {s.history.length + 1}</button></TopAction></>}{s.edited && <button type="button" className="st-btn st-btn-sm" onClick={() => save({ script: { chosen: s.chosen ?? 0 } })}><RotateCcw size={15} />원래대로</button>}</div></div>
+    <div className="st-card-head"><h3>{title} <span className="st-pill st-pill-gray" style={{ marginLeft: 6 }}>예상 {total}초</span></h3><div className="st-row"><CopyButton text={lines.map(l => l.spoken).join('\n')} />{s.review?.length > 0 && <button type="button" className="st-btn st-btn-sm" onClick={() => setShowReview(true)}><ScanSearch size={15} />점검 전 초안</button>}{s.history?.length > 0 && <><button type="button" className="st-btn st-btn-sm" onClick={() => setShowHistory(true)}><History size={15} />저장 내역 · {s.history.length + 1}</button><TopAction><button type="button" className="st-btn st-btn-sm" onClick={() => setShowHistory(true)}><History size={15} />저장 내역 · {s.history.length + 1}</button></TopAction></>}{s.edited && <button type="button" className="st-btn st-btn-sm" onClick={() => save({ script: { chosen: s.chosen ?? 0 } })}><RotateCcw size={15} />원래대로</button>}</div></div>
     <p className="st-muted st-small">문장을 눌러 바로 고칠 수 있어요. 왼쪽 손잡이(⋮⋮)를 끌면 문장 순서가 바뀌어요. 고치면 자동으로 저장돼요. 초는 글자 수로 계산한 예상 길이라 고치는 대로 바뀌어요.</p>
     <div className="st-lines" ref={list}>{lines.map((l, i) => <div className={`st-line${drag && drag.from === i ? ' is-dragging' : ''}`} style={rowStyle(i)} key={i}>
       <div className="st-line-part"><button type="button" className="st-line-grip" aria-label={`${i + 1}번째 문장 순서 옮기기 (끌거나 위·아래 화살표)`} title="끌어서 순서 바꾸기"
@@ -316,6 +339,7 @@ function ScriptEditor({ session, save, onQuick, title = '대본' }) {
     {/* The total again at the bottom, so it stays in sight after scrolling through a long script. */}
     <div className="st-quick"><span className="st-quick-total">전체 예상 {total}초</span>{onQuick && ['첫 문장 더 세게', '더 짧게', '더 길게', '더 친근하게', '마무리 멘트 바꾸기'].map(q => <button type="button" key={q} className="st-chip st-chip-soft" onClick={() => onQuick(q)}>{q}</button>)}</div>
     {showHistory && <HistoryModal title="대본" versions={versions} onClose={() => setShowHistory(false)} />}
+    {showReview && <ReviewModal reviews={s.review} onClose={() => setShowReview(false)} />}
   </section>
 }
 
