@@ -565,7 +565,7 @@ export function uncoveredSentences(sentences, raw) {
 export const mayAsk = session => !(session.topic?.askedStages?.length > 0) && !session.topic?.delegated
 // The questions a draft came back with instead of a draft.
 export const parseAsks = value => (Array.isArray(value?.questions) ? value.questions : []).map(q => ({ key: clean(q.key, 40) || 'info', question: clean(q.question, 300), chips: [...new Set([...chipList(q.chips, 3), '알아서 해주세요'])] })).filter(q => q.question).slice(0, 2)
-export async function generateStage(deps, session, stage) {
+export async function generateStage(deps, session, stage, { onVersion = null } = {}) {
   // The first draft of a plan waits for its field and web research; later stages reuse what is saved.
   if (stage !== 'topic' && session.topic?.title && (!researchFresh(session) || !session.topic.categoryChecked)) session = await prepareTopic(deps, session, deps.makeProviders(planWait(session.user_id, 180000), session.user_id))
   const format = formatOf(session)
@@ -579,8 +579,11 @@ export async function generateStage(deps, session, stage) {
   const shared = stage === 'script' ? { provenFormulas: await provenFormulas(deps.db), storyTemplates: storyTemplates() } : null
   const context = stage === 'thumbnail' ? { ...sessionContext(session, resolved, knowledge), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db) } : sessionContext(session, resolved, knowledge)
   const asking = mayAsk(session)
+  // 먼저 된 안부터: a script version is shown to the waiting student as soon as it is written (checked: false, its read
+  // still to come) and again when it is final. Showing never fails the stage.
+  const show = (index, option, checked) => { try { onVersion?.({ index, total: 3, label: clean(option?.label, 40), lines: normalizeLines(option?.lines).map(l => ({ part: l.part, spoken: l.spoken, seconds: l.seconds })), checked }) } catch { /* the screen's preview only */ } }
   // One draft: questions first when 훅ai may still ask, then one rewrite for whatever the checks found (gaps: checks done in code).
-  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false, apart = false } = {}) => {
+  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false, apart = false, onDraft = null } = {}) => {
     const input = { ...context, ...extra }
     let raw = await providersJson(providers, `studio-${stage}`, ask ? prompt : `${prompt}\n${NO_QUESTIONS}`, input, schema, shared)
     let asks = parseAsks(raw)
@@ -592,6 +595,7 @@ export async function generateStage(deps, session, stage) {
       asks = parseAsks(raw)
       if (asks.length) fail('STAGE_EMPTY', '훅ai가 초안을 내지 못했어요. 다시 시도해주세요.', 422)
     }
+    onDraft?.(raw)
     // Each rewrite is checked again, up to the rounds this draft allows. With best, the last rewrite is checked too and
     // the draft with the fewest findings is kept: a rewrite can fix one thing and break another.
     const tried = []
@@ -654,8 +658,10 @@ export async function generateStage(deps, session, stage) {
   }
   // Each version is written, read and (if the read sends it back) written again on its own, all at the same time.
   // A version that fails is left out rather than failing the others with it.
-  const writeApart = async versions => {
-    const settled = await Promise.allSettled(versions.map((write, i) => draft(`${stagePrompts.script}\n${ONE_VERSION}`, stageSchemas.script, { versionPlan: { write, others: versions.filter((_, j) => j !== i) } }, { ask: false, apart: true, gaps: optionsContent, fix: WEAK_FIX })))
+  const writeApart = async (versions, first = 0) => {
+    versions.forEach((v, i) => show(first + i, { label: v.label, lines: [] }, false))
+    const settled = await Promise.allSettled(versions.map((write, i) => draft(`${stagePrompts.script}\n${ONE_VERSION}`, stageSchemas.script, { versionPlan: { write, others: versions.filter((_, j) => j !== i) } }, { ask: false, apart: true, gaps: optionsContent, fix: WEAK_FIX, onDraft: raw => show(first + i, raw?.options?.[0], false) })
+      .then(d => { if (d?.raw?.options?.[0]) show(first + i, d.raw.options[0], true); return d })))
     const done = settled.flatMap(s => s.status === 'fulfilled' && Array.isArray(s.value?.raw?.options) && s.value.raw.options[0] ? [s.value] : [])
     if (!done.length) throw settled.find(s => s.status === 'rejected')?.reason || Object.assign(new Error('대본을 만들지 못했어요. 다시 시도해주세요.'), { code: 'STAGE_EMPTY', statusCode: 422, exposeMessage: true })
     const sent = done.flatMap((d, i) => d.reviews?.length ? [i] : [])
@@ -676,11 +682,12 @@ export async function generateStage(deps, session, stage) {
     }
     // B and C do not wait for A: they are told to differ from the reference's shape, which A keeps.
     const [a, others] = await Promise.all([
-      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 1, deep: true, best: true,
-        fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX }),
+      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 1, deep: true, best: true, onDraft: raw => show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(raw).flatMap(g => g.lines) }, false),
+        fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX })
+        .then(a => { if (!a.asks) show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(a.raw).flatMap(g => g.lines) }, true); return a }),
       (async () => {
         const plan = await planVersions(2, OTHER_PLAN, false)
-        if (plan.versions) return writeApart(plan.versions)
+        if (plan.versions) return writeApart(plan.versions, 1)
         const both = await draft(`${stagePrompts.script}\n${OTHER_VERSIONS}`, stageSchemas.script, {}, { ask: false, gaps: optionsContent, fix: WEAK_FIX })
         return { options: Array.isArray(both.raw.options) ? both.raw.options : [], placeholders: list(both.raw.placeholders, 120, 12), reviews: both.reviews || [] }
       })(),
@@ -830,13 +837,23 @@ export async function cancelStage(deps, session) {
   return done?.[0] || { ...session, ...patch }
 }
 
+// 먼저 된 안부터: the script versions written so far in a running stage job, for the screen that polls the session.
+// Kept here and not on the session row: a cancelled or failed job then leaves the plan exactly as it was.
+const previews = new Map()
+export const stagePreview = (sessionId, stage) => {
+  const p = previews.get(sessionId)
+  return p && p.stage === stage && p.total ? { total: p.total, versions: Array.from({ length: p.total }, (_, i) => p.versions[i] || null) } : null
+}
+
 // Background stage job; the session row carries the job state the screen polls.
 export function runStageJob(deps, sessionId, stage) {
   return (deps.schedule || schedule)(stageKey(sessionId, stage), async () => {
     const db = deps.db
+    const preview = { stage, total: 0, versions: [] }
     try {
       const session = await query(db.from('studio_sessions').select('*').eq('id', sessionId).single())
-      const { value, placeholders, questions: asks } = await generateStage(deps, session, stage)
+      const { value, placeholders, questions: asks } = await generateStage(deps, session, stage, { onVersion: v => {
+        preview.total = v.total; preview.versions[v.index] = { label: v.label, lines: v.lines, checked: v.checked }; previews.set(sessionId, preview) } })
       if (asks) {
         // 훅ai needs facts first: park the stage, ask the first question in chat, wait for answers.
         const topic = { ...(session.topic || {}), askedStages: [...(session.topic?.askedStages || []), stage] }
@@ -848,6 +865,8 @@ export function runStageJob(deps, sessionId, stage) {
       await query(stillRunning(db.from('studio_sessions').update({ [stage]: value, placeholders: merged, ask: null, job_status: 'idle', job_stage: null, job_error: null, updated_at: new Date().toISOString() }).eq('id', sessionId), stage))
     } catch (error) {
       await query(stillRunning(db.from('studio_sessions').update({ job_status: 'failed', job_error: message(error), updated_at: new Date().toISOString() }).eq('id', sessionId), stage)).catch(() => {})
+    } finally {
+      if (previews.get(sessionId) === preview) previews.delete(sessionId)
     }
   }, STAGE_JOB_SLOTS, 'studio')
 }

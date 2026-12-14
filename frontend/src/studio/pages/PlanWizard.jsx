@@ -382,6 +382,18 @@ function ScriptEditor({ session, save, onQuick, title = '대본' }) {
 // After picking A·B·C, the page moves down to the editor where the picked one can be changed.
 const toEditor = id => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
 
+// 먼저 된 안부터: the versions 훅ai has written so far, to read while the rest are written and checked.
+// Nothing here can be chosen or edited yet: a version's lines may still change when its check ends.
+function ScriptPreview({ preview }) {
+  const versions = preview?.versions || []
+  if (!versions.some(v => v?.lines?.length)) return null
+  return <section className="st-card st-stack"><div><h3>먼저 된 안부터 읽어 보세요</h3><p className="st-muted">훅ai가 한 안씩 다시 읽으며 점검하고 있어요. 점검이 끝나면 문장이 조금 바뀔 수 있고, 다 되면 고르고 고칠 수 있어요.</p></div>
+    <div className="st-options st-options-scripts">{versions.map((v, i) => <div key={i} className="st-option" style={v?.lines?.length ? undefined : { opacity: .6 }}>
+      <div className="st-option-top"><span className="st-pill">{OPTION_NAME[i]}</span>{v?.lines?.length > 0 && <span className="st-muted st-small">예상 {totalSeconds(v.lines)}초</span>}<span className={`st-pill ${v?.checked ? '' : 'st-pill-gray'}`} style={{ marginRight: 0 }}>{!v?.lines?.length ? '쓰는 중' : v.checked ? '점검 끝' : '점검 중'}</span></div>
+      {v?.label && <strong style={{ fontSize: 16 }}>{optionTitle(v.label)}</strong>}
+      {v?.lines?.length > 0 && <ol className="st-option-lines">{v.lines.map((l, j) => <li key={j}>{l.spoken}</li>)}</ol>}</div>)}</div></section>
+}
+
 function ScriptStage({ session, save, onQuick }) {
   const s = session.script
   return <div className="st-stack">
@@ -611,7 +623,7 @@ export default function PlanWizard({ sessionId }) {
         ? <a key={slot} className="st-pill st-pill-gray st-pill-link" style={{ fontSize: 14 }} href={s.permalink || `/studio?p=reference&ref=${encodeURIComponent(s.id)}`} target="_blank" rel="noreferrer" title="레퍼런스 영상 보기"><Play size={13} />{SLOT_LABELS[slot]} · {s.label}</a>
         : <span key={slot} className="st-pill st-pill-gray" style={{ fontSize: 14 }}>{SLOT_LABELS[slot]} · {s.label}</span>)}</div>}
       {session.ask && session.ask.stage === session.stage && !generating ? <AskCard ask={session.ask} busy={chatBusy} onAnswer={a => send(a, { openChat: false })} />
-        : generating ? <div className="st-stack"><HookLoader title={`훅ai가 ${STAGES.find(([id]) => id === session.stage)?.[1]} 만드는 중`} stages={GEN_STAGES} stageIndex={elapsed < 5 ? 0 : elapsed < 60 ? 1 : 2} startedAt={session.job.startedAt} />
+        : generating ? <div className="st-stack">{session.stage === 'script' && <ScriptPreview preview={session.job?.preview} />}<HookLoader title={`훅ai가 ${STAGES.find(([id]) => id === session.stage)?.[1]} 만드는 중`} stages={GEN_STAGES} stageIndex={elapsed < 5 ? 0 : elapsed < 60 ? 1 : 2} startedAt={session.job.startedAt} />
             <div className="st-row" style={{ justifyContent: 'center', gap: 8 }}>
               <button type="button" className="st-btn st-btn-ghost" onClick={cancel}><X size={18} />취소하고 돌아가기</button>
               {skippable.has(session.stage) && <button type="button" className="st-btn st-btn-ghost" onClick={skipRunning}>이 단계 건너뛰기<ArrowRight size={18} /></button>}

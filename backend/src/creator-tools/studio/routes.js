@@ -16,7 +16,7 @@ import { reelScopeFor } from '../access.js'
 import { STAGE_OPENERS, HOOKAI_SYSTEM } from './persona.js'
 import { planContextFor } from './plan-context.js'
 import { readBrief } from './research.js'
-import { SLOTS, resolveSources, openerMessage, chat, startStage, formulaFromSession, formulaFromReel, buildStyleCard, answerAsk, resumeStageJob, openingOf, cancelStage, MAX_SCRIPT_LINES, formatOf, stageOrder, nextStageOf } from './engine.js'
+import { SLOTS, resolveSources, openerMessage, chat, startStage, formulaFromSession, formulaFromReel, buildStyleCard, answerAsk, resumeStageJob, openingOf, cancelStage, MAX_SCRIPT_LINES, formatOf, stageOrder, nextStageOf, stagePreview } from './engine.js'
 import { THUMBNAIL_BUCKET, classifyReelCategories, isCarousel, reelsOnly, postUrl, slidesKey } from '../success-reels.js'
 import { BUCKET } from '../store.js'
 import { instagramPostUrl } from '../reference-quality.js'
@@ -89,7 +89,7 @@ export function topicPatch(row, topic, { keep = false } = {}) {
 const publicSession = row => ({ id: row.id, mode: row.mode, format: row.format || 'reel', stage: row.stage, title: row.title, sources: row.sources, brief: row.brief, attachments: row.attachments,
   topic: row.topic, thumbnail: row.thumbnail, hook: row.hook, opening: openingOf(row), script: row.script, filming: row.filming, caption: row.caption,
   ...(row.format === 'carousel' ? { cover: row.cover, body: row.body, slides: row.slides, design: row.design } : {}), memo: row.memo, placeholders: row.placeholders, ask: row.ask,
-  job: { status: row.job_status, stage: row.job_stage, error: row.job_error, startedAt: row.job_started_at }, createdAt: row.created_at, updatedAt: row.updated_at })
+  job: { status: row.job_status, stage: row.job_stage, error: row.job_error, startedAt: row.job_started_at, ...(row.job_status === 'running' && stagePreview(row.id, row.job_stage) ? { preview: stagePreview(row.id, row.job_stage) } : {}) }, createdAt: row.created_at, updatedAt: row.updated_at })
 const publicMessage = row => ({ id: row.id, role: row.role, stage: row.stage, content: row.content, meta: row.meta, createdAt: row.created_at })
 
 function normalizeSources(value) {

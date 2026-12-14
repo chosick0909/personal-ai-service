@@ -996,3 +996,38 @@ test('without a reference the three versions are planned first, then written apa
   const single = await run({ plan: { questions: [], versions: shapes.slice(0, 2) } }).catch(e => e)
   assert.equal(single instanceof Error, true, 'the one-call writer was asked (this fake has no answer for it)')
 })
+
+test('먼저 된 안부터: a running script job shows each version as it is written, marks it checked when final, and leaves nothing behind', async () => {
+  const { stagePreview, runStageJob } = await import('../src/creator-tools/studio/engine.js')
+  const db = fakeDb()
+  const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
+  const shapes = ['하나', '둘', '셋'].map(label => ({ label, formula: 'f', opening: 'o', flow: 'fl', why: 'w' }))
+  db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'script', brief: 'b', job_status: 'running', job_stage: 'script', placeholders: [],
+    topic: { title: 't', facts: [], category: '부동산', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['thumbnail'] },
+    thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: 'r', promise: 'pr' } } })
+  // '둘' is held at its first write and '셋' at its read, so the screen can be looked at in between.
+  let release2, release3
+  const hold2 = new Promise(r => { release2 = r }); const hold3 = new Promise(r => { release3 = r })
+  const seen = []
+  const deps = { db, schedule: (_k, task) => task(), makeProviders: () => ({ json: async (op, _i, input) => {
+    if (op === 'studio-script-plan') return { questions: [], versions: shapes }
+    if (op === 'studio-script-content') { if (input.scripts[0][0].startsWith('셋')) await hold3; return { weak: [] } }
+    const label = input.versionPlan.write.label
+    if (label === '둘') await hold2
+    return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label, why: 'w', lines: [line('hook', `${label} 첫 줄`), line('body', `${label} 알맹이`)] }], placeholders: [] } } }) }
+  const job = runStageJob(deps, 's1', 'script')
+  for (let i = 0; i < 20 && !(stagePreview('s1', 'script')?.versions[0]?.checked); i++) await new Promise(r => setTimeout(r, 5))
+  seen.push(stagePreview('s1', 'script'))
+  assert.equal(seen[0].total, 3)
+  assert.deepEqual(seen[0].versions.map(v => [v.label, v.lines.map(l => l.spoken), v.checked]), [['하나', ['하나 첫 줄', '하나 알맹이'], true], ['둘', [], false], ['셋', ['셋 첫 줄', '셋 알맹이'], false]],
+    'the first is written and checked, the second is still being written (its planned name is known), the third is written and being read')
+  assert.equal(stagePreview('s1', 'thumbnail'), null, 'a preview belongs to the stage being written')
+  assert.equal(db.tables.studio_sessions.get('s1').script, undefined, 'the plan itself holds nothing until the stage is done')
+  release2(); release3(); await job
+  assert.equal(stagePreview('s1', 'script'), null, 'nothing is left once the job ends')
+  assert.deepEqual(db.tables.studio_sessions.get('s1').script.options.map(o => o.label), ['하나', '둘', '셋'])
+  // A job that fails leaves no preview either.
+  db.tables.studio_sessions.set('s2', { ...db.tables.studio_sessions.get('s1'), id: 's2', script: undefined, job_status: 'running', job_stage: 'script' })
+  await runStageJob({ ...deps, makeProviders: () => ({ json: async op => { if (op === 'studio-script-plan') return { questions: [], versions: shapes }; throw new Error('timeout') } }) }, 's2', 'script')
+  assert.equal(db.tables.studio_sessions.get('s2').job_status, 'failed'); assert.equal(stagePreview('s2', 'script'), null)
+})
