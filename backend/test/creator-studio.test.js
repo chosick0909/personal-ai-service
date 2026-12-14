@@ -1009,7 +1009,7 @@ test('먼저 된 안부터: a running script job shows each version as it is wri
   let release2, release3
   const hold2 = new Promise(r => { release2 = r }); const hold3 = new Promise(r => { release3 = r })
   const seen = []
-  const deps = { db, schedule: (_k, task) => task(), makeProviders: () => ({ json: async (op, _i, input) => {
+  const deps = { db, previewLinger: 0, schedule: (_k, task) => task(), makeProviders: () => ({ json: async (op, _i, input) => {
     if (op === 'studio-script-plan') return { questions: [], versions: shapes }
     if (op === 'studio-script-content') { if (input.scripts[0][0].startsWith('셋')) await hold3; return { weak: [] } }
     const label = input.versionPlan.write.label
@@ -1030,4 +1030,16 @@ test('먼저 된 안부터: a running script job shows each version as it is wri
   db.tables.studio_sessions.set('s2', { ...db.tables.studio_sessions.get('s1'), id: 's2', script: undefined, job_status: 'running', job_stage: 'script' })
   await runStageJob({ ...deps, makeProviders: () => ({ json: async op => { if (op === 'studio-script-plan') return { questions: [], versions: shapes }; throw new Error('timeout') } }) }, 's2', 'script')
   assert.equal(db.tables.studio_sessions.get('s2').job_status, 'failed'); assert.equal(stagePreview('s2', 'script'), null)
+  // By default the versions stay a moment after the job's last write (the poll that read the row just before it still
+  // shows them), and the next job on the same plan starts from nothing.
+  db.tables.studio_sessions.set('s3', { ...db.tables.studio_sessions.get('s1'), id: 's3', script: undefined, job_status: 'running', job_stage: 'script' })
+  const { previewLinger: _none, ...slow } = deps
+  await runStageJob(slow, 's3', 'script')
+  assert.equal(stagePreview('s3', 'script').versions.every(v => v.checked), true)
+  db.tables.studio_sessions.set('s3', { ...db.tables.studio_sessions.get('s3'), job_status: 'running', job_stage: 'script' })
+  let held; const wait = new Promise(r => { held = r })
+  const next = runStageJob({ ...slow, makeProviders: () => ({ json: async () => { await wait; throw new Error('timeout') } }) }, 's3', 'script')
+  await new Promise(r => setTimeout(r, 5))
+  assert.equal(stagePreview('s3', 'script'), null, 'a new job does not show the last job\'s versions')
+  held(); await next
 })

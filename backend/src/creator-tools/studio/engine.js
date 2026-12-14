@@ -850,6 +850,7 @@ export function runStageJob(deps, sessionId, stage) {
   return (deps.schedule || schedule)(stageKey(sessionId, stage), async () => {
     const db = deps.db
     const preview = { stage, total: 0, versions: [] }
+    previews.delete(sessionId)
     try {
       const session = await query(db.from('studio_sessions').select('*').eq('id', sessionId).single())
       const { value, placeholders, questions: asks } = await generateStage(deps, session, stage, { onVersion: v => {
@@ -866,7 +867,11 @@ export function runStageJob(deps, sessionId, stage) {
     } catch (error) {
       await query(stillRunning(db.from('studio_sessions').update({ job_status: 'failed', job_error: message(error), updated_at: new Date().toISOString() }).eq('id', sessionId), stage)).catch(() => {})
     } finally {
-      if (previews.get(sessionId) === preview) previews.delete(sessionId)
+      // Kept a moment longer: a poll that read the row just before the job's last write would otherwise show the
+      // waiting screen without the versions for one beat, before the finished script. (Only a running row is shown it.)
+      const drop = () => { if (previews.get(sessionId) === preview) previews.delete(sessionId) }
+      const linger = deps.previewLinger ?? 6000
+      if (linger > 0) setTimeout(drop, linger).unref?.(); else drop()
     }
   }, STAGE_JOB_SLOTS, 'studio')
 }
