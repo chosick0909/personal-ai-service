@@ -47,7 +47,7 @@ export function shapeError(schema, value, at = 'result') {
 // Reading and judging (which field a topic is in, what a search found, the checks of a finished draft) is asked as the
 // API asks it.  Writing (the topic talks, each stage's drafts, revisions) gets the guide in front and, but for the talks
 // (주제 찾기 and a plan's topic stage), which a student is waiting on, the longest thinking.
-const READING = /^studio-(answer-reading|brief-reading|category|research-kind|research-summary|script-check|script-read|script-content)$/
+const READING = /^studio-(answer-reading|brief-reading|category|research-kind|research-summary|script-check|script-read|script-content|script-plan)$/
 export const guided = operation => !READING.test(operation)
 const TALK = /^studio-(topic|ideas)$/
 export const effortFor = operation => READING.test(operation) || TALK.test(operation) ? 'high' : 'xhigh'

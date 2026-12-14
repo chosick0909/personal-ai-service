@@ -81,7 +81,7 @@ test('stage generation normalizes 훅ai output and keeps placeholders', async ()
     if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, segments: calls.filter(c => c.schema.properties.segments).length === 1 ? segments.slice(0, 1) : segments, why: '판정형', placeholders: ['[제품 A]', ''] }
     return { options: [{ label: '판정으로 설득', why: '빠름', lines: [{ part: 'hook', spoken: '안 사요. 번들거리면 끝.', onScreen: '안 사요', seconds: 3 }, { part: 'body', spoken: '[제품 B]? 안 사요.', onScreen: '', seconds: 500 }, { part: 'weird', spoken: '', onScreen: '', seconds: 2 }] }], placeholders: ['[제품 B]'] } } })
   const { value, placeholders } = await generateStage({ db, makeProviders }, session, 'script')
-  assert.deepEqual(calls.map(c => c.op).sort(), ['studio-script', 'studio-script', 'studio-script', 'studio-script-check', 'studio-script-content', 'studio-script-content', 'studio-script-read'], 'A is written, rewritten, checked segment by segment, read aloud and read for what it says; B and C once alongside, read for what they say')
+  assert.deepEqual(calls.map(c => c.op).sort(), ['studio-script', 'studio-script', 'studio-script', 'studio-script-check', 'studio-script-content', 'studio-script-content', 'studio-script-plan', 'studio-script-read'], 'A is written, rewritten, checked segment by segment, read aloud and read for what it says; B and C once alongside, read for what they say')
   assert.deepEqual(calls.find(c => c.op === 'studio-script-read').input.segments, [{ reference: ['안 사요. 너무 약해요.', '효과가 약해서 안 사요.'], lines: ['안 사요. 번들거려서요.'] }, { reference: ['사는 건 하나예요.'], lines: ['[제품 A] 하나만 사요.'] }], 'the read-aloud check hears the whole script with the reference each segment followed')
   assert.equal(calls[0].input.sources.hook.formula, analysis.hook.formula)
   assert.equal(calls[0].input.hook, null, 'the script writes its own first line; one from an earlier draft is not handed back')
@@ -753,9 +753,10 @@ test('a script line that tells the viewer nothing new is named by an independent
   const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
     thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: '부업을 시작한 사람', promise: '꾸준히 버는 사람들이 실제로 하는 일' } }, placeholders: [] }
   const { value } = await generateStage(deps, session, 'script')
-  assert.deepEqual(calls.map(c => c.op), ['studio-script', 'studio-script-content', 'studio-script'])
-  assert.equal(calls[1].input.promise, '꾸준히 버는 사람들이 실제로 하는 일', 'the read judges the lines against what the reel promised its viewer')
-  assert.match(calls[2].instructions, /알맹이가 약한 줄 "규칙을 지킵니다"/)
+  // (The plan of the versions comes first; this answer holds no plan, so the versions are written in one call.)
+  assert.deepEqual(calls.map(c => c.op), ['studio-script-plan', 'studio-script', 'studio-script-content', 'studio-script'])
+  assert.equal(calls[2].input.promise, '꾸준히 버는 사람들이 실제로 하는 일', 'the read judges the lines against what the reel promised its viewer')
+  assert.match(calls[3].instructions, /알맹이가 약한 줄 "규칙을 지킵니다"/)
   assert.equal(value.options[0].lines[1].spoken, '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다')
 })
 
@@ -833,7 +834,7 @@ test('when the extra reads fail, the plan goes on as before: an answer is filed 
   const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
   const writes = []
   const gen = { db, makeProviders: () => ({ json: async (op, instructions) => { if (op === 'studio-script-content') throw new Error('timeout')
-    writes.push(instructions); return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label: 'a', why: 'w', lines: [line('hook', '하나'), line('body', '둘')] }], placeholders: [] } } }) }
+    if (op === 'studio-script') writes.push(instructions); return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label: 'a', why: 'w', lines: [line('hook', '하나'), line('body', '둘')] }], placeholders: [] } } }) }
   const { value } = await generateStage(gen, { id: 's2', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: 't', facts: [], category: '피부', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, placeholders: [] }, 'script')
   assert.equal(writes.length, 1); assert.equal(value.options[0].lines.length, 2)
   // A correction with no rewritten title keeps the title and still records what was set straight.
@@ -945,4 +946,53 @@ test('script chat sees every version by name, and a revision of a version the st
   assert.equal(proposalPatch(session, plain.meta.proposal).script.chosen, 0)
   const missing = await chat({ db, makeProviders: makeProviders('C안') }, session, [], 'C안 고쳐줘')
   assert.equal('option' in missing.meta.proposal, false)
+})
+
+test('without a reference the three versions are planned first, then written apart at the same time, each read and rewritten on its own', async () => {
+  const db = fakeDb()
+  const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
+  const shapes = [{ label: '통념 깨기', formula: '통념 반박', opening: '믿던 것을 뒤집음', flow: '믿음 → 사실 → 순서', why: 'w1' }, { label: '고백', formula: '실수 고백', opening: '내 실수를 먼저 말함', flow: '실수 → 까닭 → 다시 한다면', why: 'w2' }, { label: '판정', formula: '판정형', opening: '하나씩 판정', flow: '말 셋 → 판정 → 기준', why: 'w3' }]
+  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: 't', facts: [], category: '부동산', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['thumbnail'] },
+    thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: 'r', promise: 'pr' } }, placeholders: [] }
+  const run = async ({ plan = { questions: [], versions: shapes }, broken = null, sess = session } = {}) => {
+    const calls = []; let open = 0, together = 0
+    const deps = { db, makeProviders: () => ({ json: async (op, instructions, input) => { calls.push({ op, instructions, input })
+      if (op === 'studio-script-plan') return plan
+      if (op === 'studio-script-content') return { weak: input.scripts[0].some(l => l.includes('약한 줄')) ? [{ line: '약한 줄', why: '누구나 아는 말' }] : [] }
+      const label = input.versionPlan.write.label
+      if (label === broken) throw new Error('timeout')
+      open += 1; together = Math.max(together, open); await new Promise(r => setTimeout(r, 5)); open -= 1
+      // The second version's first draft has a weak line; its rewrite does not.
+      const again = Boolean(input.draft)
+      return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label, why: 'w', lines: [line('hook', `${label} 첫 줄`), line('body', label === '고백' && !again ? '약한 줄' : `${label} 알맹이`)] }], placeholders: label === '판정' ? ['[내 기준]'] : [] } } }) }
+    const out = await generateStage(deps, sess, 'script')
+    return { calls, together, out }
+  }
+  const { calls, together, out } = await run()
+  assert.equal(calls[0].op, 'studio-script-plan')
+  assert.match(calls[0].instructions, /대본 3안을 따로 동시에 쓰기 전에/)
+  assert.match(calls[0].instructions, /이번에는 질문하지 않습니다/, 'a plan that may no longer ask is told so')
+  const writes = calls.filter(c => c.op === 'studio-script')
+  assert.equal(together, 3, 'the three versions are being written at the same time')
+  assert.deepEqual(writes.slice(0, 3).map(c => c.input.versionPlan.write.label).sort(), ['고백', '통념 깨기', '판정'])
+  assert.deepEqual(writes[0].input.versionPlan.others.length, 2, 'each writer is told what the other two have')
+  assert.match(writes[0].instructions, /versionPlan\.write에 정해 둔 한 안만 씁니다/)
+  assert.equal(writes.length, 4, 'only the version the read sent back is written again')
+  assert.equal(writes[3].input.versionPlan.write.label, '고백')
+  assert.deepEqual(writes[3].input.draft.rewrite.map(v => v.lines), [['고백 첫 줄', '약한 줄']], 'with its own first draft in front of it')
+  assert.match(writes[3].instructions, /알맹이가 약한 줄 "약한 줄"/)
+  assert.equal(calls.filter(c => c.op === 'studio-script-content').length, 3, 'each version is read on its own')
+  assert.deepEqual(out.value.options.map(o => [o.label, o.lines[1].spoken]), [['통념 깨기', '통념 깨기 알맹이'], ['고백', '고백 알맹이'], ['판정', '판정 알맹이']], 'in the order they were planned')
+  assert.deepEqual(out.placeholders, ['[내 기준]'])
+  // A writer that fails is left out; the other versions are kept.
+  const partial = await run({ broken: '판정' })
+  assert.deepEqual(partial.out.value.options.map(o => o.label), ['통념 깨기', '고백'])
+  // A plan that asks (while 훅ai may still ask) is a question to the student: nothing is written yet.
+  const asked = await run({ plan: { questions: [{ key: 'experience', question: '그때 언제 신고하셨어요?', chips: ['당일', '며칠 뒤'] }], versions: [] }, sess: { ...session, topic: { ...session.topic, askedStages: [] } } })
+  assert.equal(asked.out.questions[0].question, '그때 언제 신고하셨어요?')
+  assert.deepEqual(asked.calls.map(c => c.op), ['studio-script-plan'])
+  assert.match(asked.calls[0].instructions, /질문 규칙: 없으면/); assert.doesNotMatch(asked.calls[0].instructions, /이번에는 질문하지 않습니다/)
+  // A plan without three shapes: the versions are written in one call, as before.
+  const single = await run({ plan: { questions: [], versions: shapes.slice(0, 2) } }).catch(e => e)
+  assert.equal(single instanceof Error, true, 'the one-call writer was asked (this fake has no answer for it)')
 })

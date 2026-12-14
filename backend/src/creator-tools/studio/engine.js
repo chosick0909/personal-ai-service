@@ -370,6 +370,17 @@ const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 �
 - 다 쓴 뒤 화자가 카메라 앞에서 처음부터 끝까지 이어서 말한다고 생각하고 소리 내어 읽습니다. 앞 줄에서 다음 줄로 이야기가 끊기는 곳, 이 화자가 자기 이야기를 할 때 쓰지 않을 말, 조사·어미가 맞지 않는 곳, 같은 말의 반복을 찾아, 구간의 일과 장치는 지키면서 고친 최종본을 냅니다.
 - why: 이 안이 어떤 시청자에게 맞는지 한 줄.`
 // B and C: other ways to tell the same topic than the reference's.
+// Versions written apart, at the same time.  One call wrote the versions one after another (three took 100 to 160
+// seconds on the Mac, one alone 40 to 65), and a rewrite of several did the same.  What the single call gave for free,
+// versions that differ from each other, is settled first in a short call: each writer is handed its own shape and told
+// what the others have.
+const versionPlanSchema = obj({ questions: arr(obj({ key: str, question: str, chips: arr(str) })), versions: arr(obj({ label: str, formula: str, opening: str, flow: str, why: str })) })
+const versionPlanPrompt = count => `'대본' 단계의 첫 일입니다. 대본 ${count}안을 따로 동시에 쓰기 전에, 각 안이 어떤 짜임으로 서로 다른 영상이 될지 먼저 정합니다. 대본 문장은 여기서 쓰지 않습니다.
+- versions에 ${count}안을 담습니다. provenFormulas와 storyTemplates에서 이번 소재와 고른 썸네일(thumbnail)의 약속에 맞는 서로 다른 공식을 안마다 하나씩 고릅니다. 두 안이 같은 공식이나 같은 첫 문장 유형을 쓰지 않고, 전개의 순서도 서로 다르게 합니다. 수강생이 준 사실·경험(brief, topic.facts, answers)이 가장 잘 사는 짜임부터 고릅니다. 그 사실·경험은 어느 안에서나 쓸 수 있습니다: 안을 가르는 것은 재료가 아니라 짜임입니다.
+- formula: 고른 공식이나 틀의 이름. opening: 이 안의 첫 문장이 쓰는 유형과 그것이 시청자에게 하는 일 한 줄(문장 자체는 쓰지 않음). flow: 첫 문장 뒤의 전개를 구간 순서대로 한두 줄. label: 그 전개 방식을 짧게. why: 어떤 시청자에게 맞는지 한 줄.
+${PROVEN_NOTE}`
+const OTHER_PLAN = `'레퍼런스 공식 그대로' 안은 따로 쓰고 있습니다. 여기서 정하는 안들은 레퍼런스(sources)와 다른 첫 문장 유형과 다른 전개로 정합니다.`
+const ONE_VERSION = `이번에는 versionPlan.write에 정해 둔 한 안만 씁니다. 대본의 안들은 따로 동시에 쓰고 있으니 options에는 이 한 안만 담습니다. 이 안은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)로 쓰고 label도 거기 적힌 대로 씁니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로 그 안들의 첫 문장 유형·전개와 겹치지 않게 합니다. 레퍼런스가 있어도 '레퍼런스 공식 그대로' 안은 따로 쓰므로 이 안은 레퍼런스의 짜임을 따르지 않습니다.`
 const OTHER_VERSIONS = `이번에는 2안과 3안만 씁니다. 1안(레퍼런스 공식 그대로)은 따로 쓰니, options에는 레퍼런스와 다른 첫 문장 유형과 다른 전개의 두 안만 담습니다.`
 
 // How long a version is.  Asked for in seconds ("나머지는 30~50초"), versions came back at 79 to 98 seconds: a writer
@@ -569,7 +580,7 @@ export async function generateStage(deps, session, stage) {
   const context = stage === 'thumbnail' ? { ...sessionContext(session, resolved, knowledge), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db) } : sessionContext(session, resolved, knowledge)
   const asking = mayAsk(session)
   // One draft: questions first when 훅ai may still ask, then one rewrite for whatever the checks found (gaps: checks done in code).
-  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false } = {}) => {
+  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false, apart = false } = {}) => {
     const input = { ...context, ...extra }
     let raw = await providersJson(providers, `studio-${stage}`, ask ? prompt : `${prompt}\n${NO_QUESTIONS}`, input, schema, shared)
     let asks = parseAsks(raw)
@@ -603,7 +614,8 @@ export async function generateStage(deps, session, stage) {
       if (!found.length || round === limit) break
       // Script versions: only the versions a finding points at are written again. The others passed the same reads, so
       // writing all of them anew took the time twice and could lose a version that was already good.
-      const hit = stage === 'script' ? flaggedOptions(raw, found) : null
+      // A version written apart is the whole draft: it is written again with its own first draft in front of it.
+      const hit = stage === 'script' ? (apart && Array.isArray(raw.options) && raw.options.length === 1 ? [0] : flaggedOptions(raw, found)) : null
       const review = { found: found.map(f => clean(f, 300)).slice(0, 12), versions: draftVersions(raw), rewrote: null }
       if (stage === 'script') reviews.push(review)
       if (hit) {
@@ -632,6 +644,25 @@ export async function generateStage(deps, session, stage) {
   const reviewed = reviews => canRecommend(session.user_id) && reviews?.length ? { review: reviews.slice(0, 4).map(r => ({ ...r, at: new Date().toISOString() })) } : {}
   const optionsContent = raw => weakContent(providers, session, (Array.isArray(raw.options) ? raw.options : []).map(o => Array.isArray(o?.lines) ? o.lines : []), knowledge.fieldKnowledge)
   const sentences = stage === 'script' ? referenceSentences(resolved) : null
+  // The shapes of the versions to write apart; null when the plan does not hold that many (the one-call way is used).
+  const planVersions = async (count, note = '', ask = asking) => {
+    const raw = await providersJson(providers, 'studio-script-plan', `${ask ? `${ASK_RULE}\n` : ''}${versionPlanPrompt(count)}${note ? `\n${note}` : ''}${ask ? '' : `\n${NO_QUESTIONS}`}`, context, versionPlanSchema, shared)
+    const asks = ask ? parseAsks(raw) : []
+    if (asks.length) return { asks }
+    const versions = (Array.isArray(raw?.versions) ? raw.versions : []).map(v => ({ label: clean(v?.label, 40), formula: clean(v?.formula, 120), opening: clean(v?.opening, 200), flow: clean(v?.flow, 400), why: clean(v?.why, 200) })).filter(v => v.label && v.flow).slice(0, count)
+    return { versions: versions.length === count ? versions : null }
+  }
+  // Each version is written, read and (if the read sends it back) written again on its own, all at the same time.
+  // A version that fails is left out rather than failing the others with it.
+  const writeApart = async versions => {
+    const settled = await Promise.allSettled(versions.map((write, i) => draft(`${stagePrompts.script}\n${ONE_VERSION}`, stageSchemas.script, { versionPlan: { write, others: versions.filter((_, j) => j !== i) } }, { ask: false, apart: true, gaps: optionsContent, fix: WEAK_FIX })))
+    const done = settled.flatMap(s => s.status === 'fulfilled' && Array.isArray(s.value?.raw?.options) && s.value.raw.options[0] ? [s.value] : [])
+    if (!done.length) throw settled.find(s => s.status === 'rejected')?.reason || Object.assign(new Error('대본을 만들지 못했어요. 다시 시도해주세요.'), { code: 'STAGE_EMPTY', statusCode: 422, exposeMessage: true })
+    const sent = done.flatMap((d, i) => d.reviews?.length ? [i] : [])
+    return { options: done.map(d => d.raw.options[0]), placeholders: [...new Set(done.flatMap(d => list(d.raw.placeholders, 120, 12)))],
+      // 점검 전 초안: one entry for the versions written together, as the one-call way kept it.
+      reviews: sent.length ? [{ found: sent.flatMap(i => done[i].reviews[0].found).slice(0, 12), versions: done.map(d => (d.reviews?.[0]?.versions || draftVersions(d.raw))[0]).filter(Boolean), rewrote: sent }] : [] }
+  }
   if (sentences) {
     // Gaps: reference sentences no segment carries (code), then two independent reads: segments doing another job than
     // their reference segment, and lines that do not sound like this speaker talking.
@@ -647,15 +678,32 @@ export async function generateStage(deps, session, stage) {
     const [a, others] = await Promise.all([
       draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 1, deep: true, best: true,
         fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX }),
-      draft(`${stagePrompts.script}\n${OTHER_VERSIONS}`, stageSchemas.script, {}, { ask: false, gaps: optionsContent, fix: WEAK_FIX }),
+      (async () => {
+        const plan = await planVersions(2, OTHER_PLAN, false)
+        if (plan.versions) return writeApart(plan.versions)
+        const both = await draft(`${stagePrompts.script}\n${OTHER_VERSIONS}`, stageSchemas.script, {}, { ask: false, gaps: optionsContent, fix: WEAK_FIX })
+        return { options: Array.isArray(both.raw.options) ? both.raw.options : [], placeholders: list(both.raw.placeholders, 120, 12), reviews: both.reviews || [] }
+      })(),
     ])
     if (a.asks) return { questions: a.asks, placeholders: [] }
     const lines = normalizeLines(segmentList(a.raw).flatMap(g => g.lines).map(l => ({ part: l?.part, spoken: l?.spoken, onScreen: l?.onScreen })))
-    const rest = (Array.isArray(others.raw.options) ? others.raw.options : []).map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 2)
+    const rest = others.options.map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 2)
     // A version A too short to be a script is dropped rather than failing the other two with it.
     const options = [...(lines.length >= 2 ? [{ label: '레퍼런스 공식 그대로', why: clean(a.raw.why, 200), lines, reference: true }] : []), ...rest]
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
-    return { value: { options, chosen: 0, edited: null, ...reviewed([...(a.reviews || []), ...(others.reviews || [])]) }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...list(others.raw.placeholders, 120, 12)])].slice(0, 12) }
+    return { value: { options, chosen: 0, edited: null, ...reviewed([...(a.reviews || []), ...(others.reviews || [])]) }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...others.placeholders])].slice(0, 12) }
+  }
+  // Without a reference the three versions are written apart. (A reference too short to follow sentence by sentence
+  // keeps the one-call way: its first version leans on the reference inside the same draft.)
+  if (stage === 'script' && !resolved.hook && !resolved.structure) {
+    const plan = await planVersions(3)
+    if (plan.asks) return { questions: plan.asks, placeholders: [] }
+    if (plan.versions) {
+      const apart = await writeApart(plan.versions)
+      const options = apart.options.map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 3)
+      if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
+      return { value: { options, chosen: 0, edited: null, ...reviewed(apart.reviews) }, placeholders: apart.placeholders.slice(0, 12) }
+    }
   }
   const result = await draft(stagePrompts[stage], stageSchemas[stage], {}, stage === 'script' ? { gaps: optionsContent, fix: WEAK_FIX } : {})
   if (result.asks) return { questions: result.asks, placeholders: [] }
