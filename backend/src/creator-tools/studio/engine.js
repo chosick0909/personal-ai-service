@@ -380,7 +380,6 @@ const versionPlanPrompt = count => `'대본' 단계의 첫 일입니다. 대본 
 - formula: 고른 공식이나 틀의 이름. opening: 이 안의 첫 문장이 쓰는 유형과 그것이 시청자에게 하는 일 한 줄(문장 자체는 쓰지 않음). flow: 첫 문장 뒤의 전개를 구간 순서대로 한두 줄. label: 그 전개 방식을 짧게. why: 어떤 시청자에게 맞는지 한 줄.
 ${PROVEN_NOTE}`
 const OTHER_PLAN = `'레퍼런스 공식 그대로' 안은 따로 쓰고 있습니다. 여기서 정하는 안들은 레퍼런스(sources)와 다른 첫 문장 유형과 다른 전개로 정합니다.`
-const ONE_VERSION = `이번에는 versionPlan.write에 정해 둔 한 안만 씁니다. 대본의 안들은 따로 동시에 쓰고 있으니 options에는 이 한 안만 담습니다. 이 안은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)로 쓰고 label도 거기 적힌 대로 씁니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로 그 안들의 첫 문장 유형·전개와 겹치지 않게 합니다. 레퍼런스가 있어도 '레퍼런스 공식 그대로' 안은 따로 쓰므로 이 안은 레퍼런스의 짜임을 따르지 않습니다.`
 const OTHER_VERSIONS = `이번에는 2안과 3안만 씁니다. 1안(레퍼런스 공식 그대로)은 따로 쓰니, options에는 레퍼런스와 다른 첫 문장 유형과 다른 전개의 두 안만 담습니다.`
 
 // How long a version is.  Asked for in seconds ("나머지는 30~50초"), versions came back at 79 to 98 seconds: a writer
@@ -388,13 +387,33 @@ const OTHER_VERSIONS = `이번에는 2안과 3안만 씁니다. 1안(레퍼런�
 // reference's length; every other version stays inside 50 seconds (지영, 2026-12-14).  The length is a guide for the
 // writing: no check sends a draft back for its length alone.
 export const SHORT_VERSION_CHARACTERS = Math.floor(durationCharacterRange(TOPIC_DURATION.targetMax).max / 10) * 10
-const LENGTH_RULE = `분량: 레퍼런스가 있는 1안은 레퍼런스 원문과 비슷한 분량으로 씁니다. 그 밖의 안(레퍼런스가 없으면 세 안 모두)은 소리 내어 읽어 ${TOPIC_DURATION.targetMax}초 안쪽입니다. 사람이 말하는 속도는 1초에 네댓 글자이므로, 한 안의 spoken을 모두 이어 붙여 공백과 문장부호를 뺀 글자 수가 ${SHORT_VERSION_CHARACTERS}자를 넘지 않게 씁니다. 이 분량은 처음부터 정해 두고 씁니다: 무엇을 말할지 고를 때 ${TOPIC_DURATION.targetMax}초에 담을 수 있는 만큼만 고르고(시청자에게 가장 값진 것부터), 다 쓴 뒤 안마다 글자 수를 세어 넘으면 알맹이를 흐리지 않고 부연·되풀이·단서부터 덜어 냅니다. 더 알려 줄 것이 남으면 대본을 늘리지 않고 캡션에 넘깁니다.`
+// (each: the rule as one version's writer reads it, which counts its own script only.)
+const shortLength = each => `소리 내어 읽어 ${TOPIC_DURATION.targetMax}초 안쪽입니다. 사람이 말하는 속도는 1초에 네댓 글자이므로, 한 안의 spoken을 모두 이어 붙여 공백과 문장부호를 뺀 글자 수가 ${SHORT_VERSION_CHARACTERS}자를 넘지 않게 씁니다. 이 분량은 처음부터 정해 두고 씁니다: 무엇을 말할지 고를 때 ${TOPIC_DURATION.targetMax}초에 담을 수 있는 만큼만 고르고(시청자에게 가장 값진 것부터), 다 쓴 뒤 ${each ? '' : '안마다 '}글자 수를 세어 넘으면 알맹이를 흐리지 않고 부연·되풀이·단서부터 덜어 냅니다. 더 알려 줄 것이 남으면 대본을 늘리지 않고 캡션에 넘깁니다.`
+const LENGTH_RULE = `분량: 레퍼런스가 있는 1안은 레퍼런스 원문과 비슷한 분량으로 씁니다. 그 밖의 안(레퍼런스가 없으면 세 안 모두)은 ${shortLength(false)}`
 
 // What a filming plan holds and how far it may reach: the stage's rules, and a chat revision's.
 const FILMING_RULES = `확정된 대본(script)을 그대로 찍을 수 있게 장면 4~8개의 스토리보드와 촬영 가이드를 만듭니다.
 - sources.filming.filming이 있으면 그 구도·화면 장치를 적용합니다. storyboard: scene 번호, seconds, shot(구도·거리), action(화면 속 행동·보여줄 것), onScreen(자막), spoken(그 장면 대사; script에서 그대로).
 - 촬영: location, props(준비물), camera(거치·각도), lighting, checklist(촬영 전 확인 3~6개). 집·스마트폰으로 가능한 수준으로. editing에는 편집 방향 한 줄.
 - 편집(editingPlan): sources.filming.editing이 있으면 그 자막 스타일·컷 템포·전환·효과·사운드를 적용합니다. subtitleStyle(자막 글꼴 느낌·크기·위치·색·강조), cuts(컷 길이·템포), transitions(전환), effects(줌·스탬프·그래픽 등), sound(배경음·효과음·나레이션), checklist(편집할 때 확인 3~6개). 휴대폰 편집 앱으로 가능한 수준으로.`
+
+// One version, written apart (see versionPlanPrompt).  It is the script stage's guide as one version needs it: what
+// held for every version stays word for word, and what spoke of three versions, of asking, or of the version that
+// follows a reference (written by REFERENCE_VERSION) is not here.
+const ONE_VERSION_PROMPT = `'대본' 단계입니다. 이 영상의 대본은 세 안이고, 안마다 따로 동시에 쓰고 있습니다. 이번에는 그중 versionPlan.write에 정해 둔 한 안을 첫 문장부터 마무리까지 전체 대본으로 씁니다(options에는 이 한 안만 담습니다). 이 안은 첫 문장(part hook, 영상 첫 3~5초에 말하는 1~3줄)으로 시작하고, 첫 문장은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다.
+- 이 안의 짜임은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)입니다. provenFormulas와 storyTemplates에서 그 공식을 찾아 이번 소재·약속에 적용합니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로, 그 안들의 첫 문장 유형·전개와 겹치지 않게 씁니다.
+- 레퍼런스(sources)가 있어도 레퍼런스의 성공 공식을 그대로 따르는 안은 따로 쓰므로, 이 안은 레퍼런스의 짜임을 따르지 않습니다.
+첫 문장의 기준:
+${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
+대본 원칙:
+${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
+${PROVEN_NOTE}
+- label은 versionPlan.write.label 그대로, why는 어떤 시청자에게 맞는지 한 줄.
+- lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막, seconds는 구간 길이.
+- 분량: 이 안은 ${shortLength(true)}
+- placeholders는 수강생이 읽는 글입니다. 수강생 화면에서 이 안의 이름은 versionPlan.name이고 다른 안들의 이름은 versionPlan.others의 name이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
+- 마무리는 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
+${SWIPE_CHECK}`
 
 const stagePrompts = {
   // Covers are 훅ai's own copywriting from the student's topic; references are not sent to this stage.
@@ -624,7 +643,9 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
       if (stage === 'script') reviews.push(review)
       if (hit) {
         const drafts = review.versions
-        const again = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft)을 점검했더니 draft.rewrite의 안에서 다음이 걸렸습니다: ${found.join(' / ')}. draft.rewrite의 안만 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다. draft.keep의 안은 점검을 통과해 그대로 쓰는 안이므로 다시 쓰지 않고, 새로 쓰는 안은 그 안들과 첫 문장 유형과 전개가 겹치지 않게 합니다. options에는 새로 쓴 안만 draft.rewrite와 같은 순서로 담습니다.${fix}`,
+        const again = await providersJson(providers, `studio-${stage}`, apart
+          ? `${prompt}\n${NO_QUESTIONS}\n방금 쓴 이 안의 초안(draft.rewrite)을 점검했더니 다음이 걸렸습니다: ${found.join(' / ')}. 같은 짜임(versionPlan.write)으로, 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서 이것들이 없는 안으로 새로 씁니다.${fix}`
+          : `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft)을 점검했더니 draft.rewrite의 안에서 다음이 걸렸습니다: ${found.join(' / ')}. draft.rewrite의 안만 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다. draft.keep의 안은 점검을 통과해 그대로 쓰는 안이므로 다시 쓰지 않고, 새로 쓰는 안은 그 안들과 첫 문장 유형과 전개가 겹치지 않게 합니다. options에는 새로 쓴 안만 draft.rewrite와 같은 순서로 담습니다.${fix}`,
           { ...input, draft: { rewrite: hit.map(i => drafts[i]), keep: drafts.filter((_, i) => !hit.includes(i)) } }, schema, shared)
         const got = Array.isArray(again?.options) ? again.options : []
         // The answer holds exactly the versions asked for: they take their places. Every version written anew is a full
@@ -660,7 +681,9 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
   // A version that fails is left out rather than failing the others with it.
   const writeApart = async (versions, first = 0) => {
     versions.forEach((v, i) => show(first + i, { label: v.label, lines: [] }, false))
-    const settled = await Promise.allSettled(versions.map((write, i) => draft(`${stagePrompts.script}\n${ONE_VERSION}`, stageSchemas.script, { versionPlan: { write, others: versions.filter((_, j) => j !== i) } }, { ask: false, apart: true, gaps: optionsContent, fix: WEAK_FIX, onDraft: raw => show(first + i, raw?.options?.[0], false) })
+    // Each writer knows the name its version carries on the student's screen (A안·B안·C안), and the others' names.
+    const named = versions.map((v, i) => ({ name: VERSION_NAMES[first + i], ...v }))
+    const settled = await Promise.allSettled(named.map(({ name, ...write }, i) => draft(ONE_VERSION_PROMPT, stageSchemas.script, { versionPlan: { name, write, others: named.filter((_, j) => j !== i) } }, { ask: false, apart: true, gaps: optionsContent, fix: WEAK_FIX, onDraft: raw => show(first + i, raw?.options?.[0], false) })
       .then(d => { if (d?.raw?.options?.[0]) show(first + i, d.raw.options[0], true); return d })))
     const done = settled.flatMap(s => s.status === 'fulfilled' && Array.isArray(s.value?.raw?.options) && s.value.raw.options[0] ? [s.value] : [])
     if (!done.length) throw settled.find(s => s.status === 'rejected')?.reason || Object.assign(new Error('대본을 만들지 못했어요. 다시 시도해주세요.'), { code: 'STAGE_EMPTY', statusCode: 422, exposeMessage: true })
