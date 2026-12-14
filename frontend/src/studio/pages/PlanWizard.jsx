@@ -387,9 +387,9 @@ const toEditor = id => setTimeout(() => document.getElementById(id)?.scrollIntoV
 function ScriptPreview({ preview }) {
   const versions = preview?.versions || []
   if (!versions.some(v => v?.lines?.length)) return null
-  return <section className="st-card st-stack"><div><h3>먼저 된 안부터 읽어 보세요</h3><p className="st-muted">훅ai가 한 안씩 다시 읽으며 점검하고 있어요. 점검이 끝나면 문장이 조금 바뀔 수 있고, 다 되면 고르고 고칠 수 있어요.</p></div>
+  return <section className="st-card st-stack"><div><h3>먼저 된 안부터 읽어 보세요</h3><p className="st-muted">훅ai가 다 쓴 안부터 보여 드려요. '다듬는 중'인 안은 문장이 조금 바뀔 수 있고, 세 안이 다 되면 고르고 고칠 수 있어요.</p></div>
     <div className="st-options st-options-scripts">{versions.map((v, i) => <div key={i} className="st-option" style={v?.lines?.length ? undefined : { opacity: .6 }}>
-      <div className="st-option-top"><span className="st-pill">{OPTION_NAME[i]}</span>{v?.lines?.length > 0 && <span className="st-muted st-small">예상 {totalSeconds(v.lines)}초</span>}<span className={`st-pill ${v?.checked ? '' : 'st-pill-gray'}`} style={{ marginRight: 0 }}>{!v?.lines?.length ? '쓰는 중' : v.checked ? '점검 끝' : '점검 중'}</span></div>
+      <div className="st-option-top"><span className="st-pill">{OPTION_NAME[i]}</span>{v?.lines?.length > 0 && <span className="st-muted st-small">예상 {totalSeconds(v.lines)}초</span>}<span className={`st-pill ${v?.checked ? '' : 'st-pill-gray'}`} style={{ marginRight: 0 }}>{!v?.lines?.length ? '쓰는 중' : v.checked ? '완성' : '다듬는 중'}</span></div>
       {v?.label && <strong style={{ fontSize: 16 }}>{optionTitle(v.label)}</strong>}
       {v?.lines?.length > 0 && <ol className="st-option-lines">{v.lines.map((l, j) => <li key={j}>{l.spoken}</li>)}</ol>}</div>)}</div></section>
 }

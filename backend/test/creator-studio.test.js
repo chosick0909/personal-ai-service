@@ -81,7 +81,7 @@ test('stage generation normalizes 훅ai output and keeps placeholders', async ()
     if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, segments: calls.filter(c => c.schema.properties.segments).length === 1 ? segments.slice(0, 1) : segments, why: '판정형', placeholders: ['[제품 A]', ''] }
     return { options: [{ label: '판정으로 설득', why: '빠름', lines: [{ part: 'hook', spoken: '안 사요. 번들거리면 끝.', onScreen: '안 사요', seconds: 3 }, { part: 'body', spoken: '[제품 B]? 안 사요.', onScreen: '', seconds: 500 }, { part: 'weird', spoken: '', onScreen: '', seconds: 2 }] }], placeholders: ['[제품 B]'] } } })
   const { value, placeholders } = await generateStage({ db, makeProviders }, session, 'script')
-  assert.deepEqual(calls.map(c => c.op).sort(), ['studio-script', 'studio-script', 'studio-script', 'studio-script-check', 'studio-script-content', 'studio-script-content', 'studio-script-plan', 'studio-script-read'], 'A is written, rewritten, checked segment by segment, read aloud and read for what it says; B and C once alongside, read for what they say')
+  assert.deepEqual(calls.map(c => c.op).sort(), ['studio-script', 'studio-script', 'studio-script', 'studio-script-check', 'studio-script-content', 'studio-script-plan', 'studio-script-read'], 'A is written, rewritten, checked segment by segment, read aloud and read for what it says; B and C are written once alongside, with no read after')
   assert.deepEqual(calls.find(c => c.op === 'studio-script-read').input.segments, [{ reference: ['안 사요. 너무 약해요.', '효과가 약해서 안 사요.'], lines: ['안 사요. 번들거려서요.'] }, { reference: ['사는 건 하나예요.'], lines: ['[제품 A] 하나만 사요.'] }], 'the read-aloud check hears the whole script with the reference each segment followed')
   assert.equal(calls[0].input.sources.hook.formula, analysis.hook.formula)
   assert.equal(calls[0].input.hook, null, 'the script writes its own first line; one from an earlier draft is not handed back')
@@ -458,7 +458,10 @@ test('first lines and scripts are written by the script principles, with the for
   const draft = risks => ({ questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: risks }, options: [{ label: 'a', why: 'w', lines: [line('hook', '첫 줄'), line('body', '둘째 줄'), line('cta', '끝')] }], placeholders: [] })
   const deps = { db, makeProviders: () => ({ json: async (op, instructions, input, _frames, _schema, shared) => { if (op !== 'studio-script') return { weak: [] }
     calls.push({ instructions, input, shared }); return calls.length === 1 ? draft(['쓰는 모습 보여드릴게요: 예고만 함']) : draft([]) } }) }
-  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: 't', facts: [], category: '피부', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, hook: { options: [{ spoken: '첫 줄' }], chosen: 0 }, placeholders: [] }
+  // (A reference too short to follow sentence by sentence: the one call that writes the versions is still read, since
+  // its first version follows the reference.  Without a reference the versions are written once.)
+  db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: '오늘도 잘 먹었습니다', source: 'audio' } }
+  const session = { id: 's1', user_id: 'u1', mode: 'single', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } }, brief: 'b', topic: { title: 't', facts: [], category: '피부', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, hook: { options: [{ spoken: '첫 줄' }], chosen: 0 }, placeholders: [] }
   const { value } = await generateStage(deps, session, 'script')
   for (const p of SCRIPT_PRINCIPLES) assert.ok(calls[0].instructions.includes(p.name), p.name)
   assert.ok(calls[0].shared.provenFormulas.structures.length > 0, 'the 공식 사전 goes along even before reels are filed')
@@ -750,13 +753,14 @@ test('a script line that tells the viewer nothing new is named by an independent
   const deps = { db, makeProviders: () => ({ json: async (op, instructions, input) => { calls.push({ op, instructions, input })
     if (op === 'studio-script-content') return { weak: input.scripts[0].includes('규칙을 지킵니다') ? [{ line: '규칙을 지킵니다', why: '약속의 답이 아닌 주변 정보' }] : [] }
     return calls.filter(c => c.op === 'studio-script').length === 1 ? draft('규칙을 지킵니다') : draft('반응 좋았던 영상은 첫 3초만 따로 다시 봅니다') } }) }
-  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
+  // (With a reference too short to follow sentence by sentence, the versions are written in one call and that call is read.)
+  db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: '오늘도 잘 먹었습니다', source: 'audio' } }
+  const session = { id: 's1', user_id: 'u1', mode: 'single', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } }, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
     thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: '부업을 시작한 사람', promise: '꾸준히 버는 사람들이 실제로 하는 일' } }, placeholders: [] }
   const { value } = await generateStage(deps, session, 'script')
-  // (The plan of the versions comes first; this answer holds no plan, so the versions are written in one call.)
-  assert.deepEqual(calls.map(c => c.op), ['studio-script-plan', 'studio-script', 'studio-script-content', 'studio-script'])
-  assert.equal(calls[2].input.promise, '꾸준히 버는 사람들이 실제로 하는 일', 'the read judges the lines against what the reel promised its viewer')
-  assert.match(calls[3].instructions, /알맹이가 약한 줄 "규칙을 지킵니다"/)
+  assert.deepEqual(calls.map(c => c.op), ['studio-script', 'studio-script-content', 'studio-script'])
+  assert.equal(calls[1].input.promise, '꾸준히 버는 사람들이 실제로 하는 일', 'the read judges the lines against what the reel promised its viewer')
+  assert.match(calls[2].instructions, /알맹이가 약한 줄 "규칙을 지킵니다"/)
   assert.equal(value.options[0].lines[1].spoken, '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다')
 })
 
@@ -765,7 +769,8 @@ test('only the script version a finding points at is written again; the versions
   const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
   const option = (label, body) => ({ label, why: 'w', lines: [line('hook', `${label} 안의 첫 문장입니다`), line('body', body), line('cta', `${label} 안의 마무리입니다`)] })
   const answer = options => ({ questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options, placeholders: [] })
-  const session = { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
+  db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: '오늘도 잘 먹었습니다', source: 'audio' } }
+  const session = { id: 's1', user_id: 'u1', mode: 'single', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } }, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
     thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: '부업을 시작한 사람', promise: '꾸준히 버는 사람들이 실제로 하는 일' } }, placeholders: [] }
   const first = [option('가', '반응 좋았던 영상은 첫 3초만 따로 다시 봅니다'), option('나', '꾸준히 하려면 규칙을 지키는 것이 중요합니다'), option('다', '올린 지 하루 뒤에 저장 수부터 확인합니다')]
   const run = async (weak, rewrites) => {
@@ -948,7 +953,7 @@ test('script chat sees every version by name, and a revision of a version the st
   assert.equal('option' in missing.meta.proposal, false)
 })
 
-test('without a reference the three versions are planned first, then written apart at the same time, each read and rewritten on its own', async () => {
+test('without a reference the three versions are planned first, then written apart at the same time, once: no read after, no rewrite', async () => {
   const db = fakeDb()
   const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
   const shapes = [{ label: '통념 깨기', formula: '통념 반박', opening: '믿던 것을 뒤집음', flow: '믿음 → 사실 → 순서', why: 'w1' }, { label: '고백', formula: '실수 고백', opening: '내 실수를 먼저 말함', flow: '실수 → 까닭 → 다시 한다면', why: 'w2' }, { label: '판정', formula: '판정형', opening: '하나씩 판정', flow: '말 셋 → 판정 → 기준', why: 'w3' }]
@@ -977,18 +982,19 @@ test('without a reference the three versions are planned first, then written apa
   assert.deepEqual(writes.slice(0, 3).map(c => c.input.versionPlan.write.label).sort(), ['고백', '통념 깨기', '판정'])
   assert.deepEqual(writes[0].input.versionPlan.others.length, 2, 'each writer is told what the other two have')
   assert.match(writes[0].instructions, /versionPlan\.write에 정해 둔 한 안을 첫 문장부터 마무리까지 전체 대본으로 씁니다/)
+  // The name of a version is a short tag that tells the versions apart, not a note on how it is built.
+  const planned = calls.find(c => c.op === 'studio-script-plan')
+  assert.match(planned.instructions, /label은 수강생 화면에서 안들을 구분해 주는 이름표입니다/); assert.doesNotMatch(planned.instructions, /전개 방식을 짧게/)
   // The one-version guide holds nothing about three versions at once, asking, or the version that follows a reference.
   assert.doesNotMatch(writes[0].instructions, /전체 대본 3안을 만듭니다|질문 규칙:|1안은 레퍼런스|2·3안은/)
   assert.match(writes[0].instructions, /이번에는 질문하지 않습니다/)
   assert.deepEqual(writes.slice(0, 3).map(c => [c.input.versionPlan.name, c.input.versionPlan.write.label, c.input.versionPlan.others.map(o => o.name).join('')]).sort(), [['A안', '통념 깨기', 'B안C안'], ['B안', '고백', 'A안C안'], ['C안', '판정', 'A안B안']], 'each writer knows its own name on the student\'s screen and the others\'')
   assert.equal('name' in writes[0].input.versionPlan.write, false)
-  assert.equal(writes.length, 4, 'only the version the read sent back is written again')
-  assert.equal(writes[3].input.versionPlan.write.label, '고백')
-  assert.deepEqual(writes[3].input.draft.rewrite.map(v => v.lines), [['고백 첫 줄', '약한 줄']], 'with its own first draft in front of it')
-  assert.match(writes[3].instructions, /알맹이가 약한 줄 "약한 줄"/)
-  assert.match(writes[3].instructions, /방금 쓴 이 안의 초안\(draft\.rewrite\)을 점검했더니/); assert.doesNotMatch(writes[3].instructions, /draft\.keep/)
-  assert.equal(calls.filter(c => c.op === 'studio-script-content').length, 3, 'each version is read on its own')
-  assert.deepEqual(out.value.options.map(o => [o.label, o.lines[1].spoken]), [['통념 깨기', '통념 깨기 알맹이'], ['고백', '고백 알맹이'], ['판정', '판정 알맹이']], 'in the order they were planned')
+  assert.equal(writes.length, 3, 'each version is written once')
+  assert.ok(writes.every(c => !c.input.draft), 'nothing is written again')
+  assert.equal(calls.filter(c => c.op === 'studio-script-content').length, 0, 'no read follows the writing')
+  assert.deepEqual(out.value.options.map(o => [o.label, o.lines[1].spoken]), [['통념 깨기', '통념 깨기 알맹이'], ['고백', '약한 줄'], ['판정', '판정 알맹이']], 'in the order they were planned, as first written')
+  assert.ok(!('review' in out.value))
   assert.deepEqual(out.placeholders, ['[내 기준]'])
   // A writer that fails is left out; the other versions are kept.
   const partial = await run({ broken: '판정' })
@@ -1003,7 +1009,7 @@ test('without a reference the three versions are planned first, then written apa
   assert.equal(single instanceof Error, true, 'the one-call writer was asked (this fake has no answer for it)')
 })
 
-test('먼저 된 안부터: a running script job shows each version as it is written, marks it checked when final, and leaves nothing behind', async () => {
+test('먼저 된 안부터: a running script job shows each version once it is written, and leaves nothing behind', async () => {
   const { stagePreview, runStageJob } = await import('../src/creator-tools/studio/engine.js')
   const db = fakeDb()
   const line = (part, spoken) => ({ part, spoken, onScreen: '', seconds: 3 })
@@ -1011,13 +1017,12 @@ test('먼저 된 안부터: a running script job shows each version as it is wri
   db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'script', brief: 'b', job_status: 'running', job_stage: 'script', placeholders: [],
     topic: { title: 't', facts: [], category: '부동산', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['thumbnail'] },
     thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: 'r', promise: 'pr' } } })
-  // '둘' is held at its first write and '셋' at its read, so the screen can be looked at in between.
-  let release2, release3
-  const hold2 = new Promise(r => { release2 = r }); const hold3 = new Promise(r => { release3 = r })
+  // '둘' is held at its write, so the screen can be looked at in between.
+  let release2
+  const hold2 = new Promise(r => { release2 = r })
   const seen = []
   const deps = { db, previewLinger: 0, schedule: (_k, task) => task(), makeProviders: () => ({ json: async (op, _i, input) => {
     if (op === 'studio-script-plan') return { questions: [], versions: shapes }
-    if (op === 'studio-script-content') { if (input.scripts[0][0].startsWith('셋')) await hold3; return { weak: [] } }
     const label = input.versionPlan.write.label
     if (label === '둘') await hold2
     return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, options: [{ label, why: 'w', lines: [line('hook', `${label} 첫 줄`), line('body', `${label} 알맹이`)] }], placeholders: [] } } }) }
@@ -1025,11 +1030,11 @@ test('먼저 된 안부터: a running script job shows each version as it is wri
   for (let i = 0; i < 20 && !(stagePreview('s1', 'script')?.versions[0]?.checked); i++) await new Promise(r => setTimeout(r, 5))
   seen.push(stagePreview('s1', 'script'))
   assert.equal(seen[0].total, 3)
-  assert.deepEqual(seen[0].versions.map(v => [v.label, v.lines.map(l => l.spoken), v.checked]), [['하나', ['하나 첫 줄', '하나 알맹이'], true], ['둘', [], false], ['셋', ['셋 첫 줄', '셋 알맹이'], false]],
-    'the first is written and checked, the second is still being written (its planned name is known), the third is written and being read')
+  assert.deepEqual(seen[0].versions.map(v => [v.label, v.lines.map(l => l.spoken), v.checked]), [['하나', ['하나 첫 줄', '하나 알맹이'], true], ['둘', [], false], ['셋', ['셋 첫 줄', '셋 알맹이'], true]],
+    'the first and third are written (a version written apart is final as written), the second is still being written (its planned name is known)')
   assert.equal(stagePreview('s1', 'thumbnail'), null, 'a preview belongs to the stage being written')
   assert.equal(db.tables.studio_sessions.get('s1').script, undefined, 'the plan itself holds nothing until the stage is done')
-  release2(); release3(); await job
+  release2(); await job
   assert.equal(stagePreview('s1', 'script'), null, 'nothing is left once the job ends')
   assert.deepEqual(db.tables.studio_sessions.get('s1').script.options.map(o => o.label), ['하나', '둘', '셋'])
   // A job that fails leaves no preview either.
