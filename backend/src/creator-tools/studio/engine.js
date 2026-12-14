@@ -315,11 +315,17 @@ function normalizeLines(lines) {
 const questions = arr(obj({ key: str, question: str, chips: arr(str) }))
 // What 훅ai found when it re-read its own draft (persona rule 8); anything listed triggers one rewrite.
 const check = obj({ referenceTraces: arr(str), unprovidedFacts: arr(str), swipeRisks: arr(str) })
+// A script line as 훅ai writes it.  (Its seconds are counted from the words: normalizeLines.)
+const scriptLine = obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str })
 // Version A from a reference reel: one beat per reference sentence, in order.
-const referenceVersionSchema = obj({ questions, check, segments: arr(obj({ sources: arr(str), job: str, lines: arr(obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str })) })), why: str, placeholders: arr(str) })
+const referenceVersionSchema = obj({ questions, check, segments: arr(obj({ sources: arr(str), job: str, lines: arr(scriptLine) })), why: str, placeholders: arr(str) })
+// Version A on a flow already read (referenceFlow): the lines only, segment by segment.
+const referenceFlowSchema = obj({ questions, check, withheld: obj({ reference: str, here: str, until: str }), segments: arr(obj({ lines: arr(scriptLine) })), why: str, placeholders: arr(str) })
+// One version written apart: nothing reads a check of it (it is written once), and it does not ask.
+const oneVersionSchema = obj({ options: arr(obj({ label: str, why: str, lines: arr(scriptLine) })), placeholders: arr(str) })
 const stageSchemas = {
   thumbnail: obj({ questions, plan: obj({ terms: arr(obj({ word: str, meaning: str })), purpose: str, reader: str, promise: str, quotes: arr(str) }), check, options: arr(obj({ label: { type: 'string', enum: COVER_PRINCIPLE_NAMES }, text: str, why: str })), placeholders: arr(str) }),
-  script: obj({ questions, check, options: arr(obj({ label: str, why: str, lines: arr(obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str, seconds: num })) })), placeholders: arr(str) }),
+  script: obj({ questions, check, options: arr(obj({ label: str, why: str, lines: arr(scriptLine) })), placeholders: arr(str) }),
   filming: obj({ questions, storyboard: arr(obj({ scene: num, seconds: num, shot: str, action: str, onScreen: str, spoken: str })), location: str, props: arr(str), camera: str, lighting: str, editing: str,
     editingPlan: obj({ subtitleStyle: str, cuts: str, transitions: str, effects: str, sound: str, checklist: arr(str) }), checklist: arr(str), placeholders: arr(str) }),
   caption: obj({ questions, check, options: arr(obj({ text: str, hashtags: arr(str), why: str })), placeholders: arr(str) }),
@@ -336,7 +342,10 @@ const storyTemplates = () => STORY_TEMPLATES.map(t => ({ title: t.title, when: t
 // A risk is something a rewrite of the script can remove.  Version A's own check listed "캡션 첫 줄에 기준을 적어 주세요"
 // and "멈춰 서는 뒷모습을 짧게 넣어 주세요" as risks, and each sent the whole version back to be written again.
 const SCRIPT_RISKS_ONLY = 'check.swipeRisks에는 대본의 말을 고쳐야만 없앨 수 있는 것만 적습니다. 화면·편집·캡션에서 할 일(어떤 장면을 넣을지, 캡션에 무엇을 적을지)과, 레퍼런스의 흐름을 따르느라 일부러 그렇게 둔 것(밝히지 않고 미뤄 둔 답)은 대본의 문제가 아니므로 적지 않습니다.'
-const SWIPE_CHECK = `다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. 넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다. ${SCRIPT_RISKS_ONLY} 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아서 생긴 아쉬움은 다시 써도 없앨 수 없으므로 check.swipeRisks에 적지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.`
+const SWIPE_LINES = '넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)'
+const SWIPE_CHECK = `다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. ${SWIPE_LINES}을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다. ${SCRIPT_RISKS_ONLY} 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아서 생긴 아쉬움은 다시 써도 없앨 수 없으므로 check.swipeRisks에 적지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.`
+// The same re-read for a version written once, whose check nothing reads: it mends what it finds and lists nothing.
+const ONE_REVIEW = `다 쓴 뒤 시청자 입장에서 한 줄씩 다시 보고, ${SWIPE_LINES}을 고친 최종본을 냅니다. 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아 아쉬운 자리는 지어내지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.`
 // Students keep reshaping the script in chat after the topic and cover were picked, so the script can end up telling
 // another story than the topic. Stages after the script follow what the video will actually say.
 const SCRIPT_IS_FINAL = `대본(script)은 수강생이 마지막으로 다듬어 확정한 영상의 실제 내용입니다. 주제(topic)·brief·썸네일·첫 문장이 대본과 다른 소재나 다른 이야기를 하고 있으면, 대본을 고치는 동안 방향이 바뀐 것이니 대본을 따르고, 대본에 없는 앞 단계의 소재·약속은 가져오지 않습니다.`
@@ -351,7 +360,7 @@ export const NO_QUESTIONS = `이번에는 질문하지 않습니다(questions는
 // order of its segments.  A reference that opens on "내가 이걸 몰라서 7년을 손해본 건데" never says what 이것 is (the answer
 // is in its caption); version A kept the opening and then named it in the middle of the script, which is where the
 // reference's pull ends.  The writer's other rules all ask for the concrete thing, so this one says which comes first.
-const WITHHELD = '레퍼런스가 시청자에게 무엇을 언제 알려 주고 무엇을 알려 주지 않는지도 흐름입니다. 원문이 어떤 것을 정체를 말하지 않고 가리키는 말로만 부르며 시청자가 궁금한 채로 두었으면, 그것을 원문이 어디에서 밝히는지(영상의 어느 구간인지, 아니면 영상 안에서는 끝까지 밝히지 않고 캡션·댓글 같은 영상 밖으로 넘기는지)를 먼저 찾습니다. 이 안에서도 그것은 같은 자리까지 밝히지 않고, 원문이 밝힌 자리에서 같은 방식으로 밝히거나 넘깁니다. 시청자가 답을 알고 싶어 끝까지 보게 만드는 힘이 이 순서에서 나오므로, 내용을 구체적으로 쓰라는 기준보다 이 순서가 먼저입니다. 밝히지 않는 동안에도 각 구간이 원문에서 하던 일(겪은 일, 달라진 결과, 근거 대기)은 그것의 정체를 드러내지 않는 이번 소재의 구체적인 사실로 해냅니다.'
+const WITHHELD = '레퍼런스가 시청자에게 무엇을 언제 알려 주고 무엇을 알려 주지 않는지도 흐름입니다. 원문이 어떤 것을 정체를 말하지 않고 가리키는 말로만 부르며 시청자가 궁금한 채로 두었으면, 그것을 원문이 어디에서 밝히는지(영상의 어느 구간인지, 아니면 영상 안에서는 끝까지 밝히지 않고 캡션·댓글 같은 영상 밖으로 넘기는지)를 먼저 찾습니다. 이 안에서도 그것은 같은 자리까지 밝히지 않고, 원문이 밝힌 자리에서 같은 방식으로 밝히거나 넘깁니다. 원문이 그것을 가리키기만 하면서도 영상 안에서 드러낸 만큼(달라진 결과, 무엇과 상관없었는지 같은 방향)은 이 안도 같은 구간에서 같은 만큼 드러냅니다: 원문보다 더 감추지도, 더 밝히지도 않습니다. 시청자가 답을 알고 싶어 끝까지 보게 만드는 힘이 이 순서에서 나오므로, 내용을 구체적으로 쓰라는 기준보다 이 순서가 먼저입니다. 밝히지 않는 동안에도 각 구간이 원문에서 하던 일(겪은 일, 달라진 결과, 근거 대기)은 그것의 정체를 드러내지 않는 이번 소재의 구체적인 사실로 해냅니다.'
 
 // Version A, written on its own from the reference reel's script: its flow kept segment by segment, its sentences
 // written anew in the student's own speech (a sentence-for-sentence transplant read as someone else's words).
@@ -363,12 +372,27 @@ const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 �
 - 흐름은 레퍼런스에서 오고, 그 흐름을 채우는 내용은 이번 소재에서 옵니다. ${CONTENT_PRINCIPLE}
 - 원문의 표현·비유·말버릇·단어를 이번 소재에 끼워 넣지 않습니다. 원문의 한 문장이 원문 화자의 사연에만 있는 구체적인 내용으로 일을 했다면, 이번 화자의 사실로 그 구간의 일을 해낼 다른 내용을 찾습니다. 문장의 생김새를 옮기는 것은 공식을 따르는 것이 아닙니다.
 - 첫 문장(part hook)은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다. 썸네일 제목(visualHook)은 첫 문장이 아닙니다.
-- 레퍼런스의 소재·사실·수치·화자 정보는 가져오지 않습니다(원칙 6). 어떤 구간이 수강생만 줄 수 있는 재료(다룰 사례, 결과 수치, 화자의 경험·경력 등)를 요구하는데 brief·topic.facts·answers·attachments에 없으면, 그 재료는 이 안이 성립하는 데 꼭 필요한 사실이므로 질문할 수 있을 때 가장 먼저 묻습니다(다른 세부보다 이 재료가 먼저). 묻지 않을 때도 그 구간을 빼거나 다른 일로 바꾸지 않습니다. research의 공개 사실로 같은 일을 해낼 수 있으면 채우고, 없으면 화자 본인만 아는 자리를 [대괄호] 빈칸으로 남겨 placeholders에 적습니다. 지어낸 사실보다 빈칸이 낫습니다. 빈칸은 화자 본인만 아는 사실(본인의 사례·수치·경력)에만 쓰고, 이번 소재·research로 쓸 수 있는 자리와 문장의 표현은 빈칸으로 두지 않고 직접 씁니다. 빈칸 안에는 채울 내용을 10자 안팎의 짧은 이름으로 적고, 빈칸이 든 문장은 빈칸에 어떤 말이 들어가도 조사·어미가 맞게 읽히도록 씁니다.
+- 레퍼런스의 소재·사실·수치·화자 정보는 가져오지 않습니다(원칙 6). 어떤 구간이 수강생만 줄 수 있는 재료(다룰 사례, 결과 수치, 화자의 경험·경력 등)를 요구하는데 brief·topic.facts·answers·attachments에 없으면, 그 재료는 이 안이 성립하는 데 꼭 필요한 사실이므로 질문할 수 있을 때 가장 먼저 묻습니다(다른 세부보다 이 재료가 먼저). 묻지 않을 때도 그 구간을 빼거나 다른 일로 바꾸지 않습니다. 그 구간이 원문에서 화자나 화자 주변 사람이 실제로 얻은 결과·겪은 일을 보여 주는 구간이면, 주어지지 않은 그 재료를 research의 일반 사실이나 남의 조언으로 바꿔 채우지 않습니다(결과를 보여 주던 구간이 설명하는 구간으로 바뀝니다). 화자 본인만 아는 그 자리를 [대괄호] 빈칸으로 남겨 placeholders에 적습니다. research의 공개 사실은 원문에서도 사실을 알려 주던 구간에 씁니다. 지어낸 사실보다 빈칸이 낫습니다. 빈칸은 화자 본인만 아는 사실(본인의 사례·수치·경력)에만 쓰고, 이번 소재·research로 쓸 수 있는 자리와 문장의 표현은 빈칸으로 두지 않고 직접 씁니다. 빈칸 안에는 채울 내용을 10자 안팎의 짧은 이름으로 적고, 빈칸이 든 문장은 빈칸에 어떤 말이 들어가도 조사·어미가 맞게 읽히도록 씁니다.
 - 대본에는 영상에서 실제로 할 말만 씁니다. 레퍼런스나 대본을 만드는 과정에 대한 말(무엇이 들어가면 더 좋다 등)은 넣지 않습니다.
 - check: ${SCRIPT_RISKS_ONLY}
 - 레퍼런스의 장치가 일반적인 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. 다만 모든 문장은 따로 떼어 읽어도 말이 되어야 하고(원칙 9), 수강생의 말투(voice)로 씁니다.
 - 다 쓴 뒤 화자가 카메라 앞에서 처음부터 끝까지 이어서 말한다고 생각하고 소리 내어 읽습니다. 앞 줄에서 다음 줄로 이야기가 끊기는 곳, 이 화자가 자기 이야기를 할 때 쓰지 않을 말, 조사·어미가 맞지 않는 곳, 같은 말의 반복을 찾아, 구간의 일과 장치는 지키면서 고친 최종본을 냅니다.
 - why: 이 안이 어떤 시청자에게 맞는지 한 줄.`
+// Version A on a flow already read.  The reel's analysis holds its steps; asked to work the flow out again in every
+// write (group the script, copy each group out, say what it does), the writer spent more of its answer on the reference
+// than on the script (원문 407자 + 풀이 683~996자 for a script of 383~429자) and grouped the same reel six ways one time
+// and seven the next.  With the kept steps the first write took 65 to 70 seconds instead of 87 to 125, and came out the same.
+const REFERENCE_FLOW_VERSION = (() => {
+  const lines = REFERENCE_VERSION.split('\n'), at = lines.findIndex(l => l.startsWith('- referenceSentences.hook'))
+  if (at < 0 || !lines[at + 1]?.startsWith('- segments:')) throw new Error('the reference guide changed: REFERENCE_FLOW_VERSION replaces its two lines on reading the reference')
+  lines.splice(at, 2,
+    '- referenceFlow는 레퍼런스 분석에서 이미 풀어 둔 흐름입니다. segments는 원문을 순서대로 나눈 구간이고, 구간마다 sources(그 구간의 원문 줄)와 job(분석이 적어 둔 그 구간의 역할)이 있습니다. 구간을 다시 나누거나 풀이하지 않고 이 구간과 순서를 그대로 따릅니다.',
+    '- segments: referenceFlow.segments와 같은 수, 같은 순서로 구간마다 lines만 씁니다. lines는 그 구간의 원문(sources)이 시청자에게 하던 일을 같은 장치로, 이번 소재와 수강생의 사실로 해내는 대본 줄입니다(part는 hook/body/cta, spoken은 말할 문장, onScreen은 그 줄의 자막이며 필요 없으면 "").')
+  const kept = ' 구간마다 job에 그 구간에서 시청자가 새로 알게 되는 것과 아직 모르는 채로 남는 것도 적습니다.'
+  if (!lines.join('\n').includes(kept)) throw new Error('the reference guide changed: REFERENCE_FLOW_VERSION replaces its sentence on what each segment leaves untold')
+  // Each segment's note on what the viewer still does not know went with the job; the flow version says it once.
+  return lines.join('\n').replace(kept, `\n- withheld: 구간을 쓰기 전에 이 안 전체에 대해 한 번 정해 적고, 모든 구간이 이것을 따릅니다. reference에는 원문이 정체를 말하지 않고 가리키기만 한 것에 대해 둘을 나누어 적습니다: 원문이 영상 안에서 어느 구간에서 어디까지 드러내는지와, 끝까지 말하지 않고 남기는 것이 무엇이며 어디로 넘기는지. here에는 이번 소재에서 그 둘에 놓이는 것을 나누어 적습니다: 원문이 드러낸 만큼에 해당해 같은 구간에서 말할 것과, 원문이 남긴 것에 해당해 이 영상도 말하지 않을 것. until에는 말하지 않을 것을 원문과 같은 자리에서 밝히거나 넘기는 자리를 적습니다. 원문에 그런 것이 없으면 셋 다 "없음"입니다.\n- 원문이 드러낸 만큼은 같은 구간에서 같은 만큼 말하고, 그보다 더 말하지 않습니다. 말하지 않기로 한 것은 until 전의 어느 줄에서도 시청자가 스스로 말할 수 있게 되지 않습니다: 그 이름만이 아니라 그것을 풀어 쓴 설명, 따라 할 기준이나 방법, 같은 내용을 말하는 남의 조언·통계·research 사실도 그것을 밝히는 말입니다.`)
+})()
 // B and C: other ways to tell the same topic than the reference's.
 // Versions written apart, at the same time.  One call wrote the versions one after another (three took 100 to 160
 // seconds on the Mac, one alone 40 to 65), and a rewrite of several did the same.  What the single call gave for free,
@@ -407,19 +431,18 @@ const FILMING_RULES = `확정된 대본(script)을 그대로 찍을 수 있게 �
 // held for every version stays word for word, and what spoke of three versions, of asking, or of the version that
 // follows a reference (written by REFERENCE_VERSION) is not here.
 const ONE_VERSION_PROMPT = `'대본' 단계입니다. 이 영상의 대본은 세 안이고, 안마다 따로 동시에 쓰고 있습니다. 이번에는 그중 versionPlan.write에 정해 둔 한 안을 첫 문장부터 마무리까지 전체 대본으로 씁니다(options에는 이 한 안만 담습니다). 이 안은 첫 문장(part hook, 영상 첫 3~5초에 말하는 1~3줄)으로 시작하고, 첫 문장은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다.
-- 이 안의 짜임은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)입니다. provenFormulas와 storyTemplates에서 그 공식을 찾아 이번 소재·약속에 적용합니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로, 그 안들의 첫 문장 유형·전개와 겹치지 않게 씁니다.
+- 이 안의 짜임은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)입니다. 전개는 그 공식을 이번 소재와 약속에 맞춰 구간 순서대로 풀어 둔 것이므로, 그 순서대로 씁니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로, 그 안들의 첫 문장 유형·전개와 겹치지 않게 씁니다.
 - 레퍼런스(sources)가 있어도 레퍼런스의 성공 공식을 그대로 따르는 안은 따로 쓰므로, 이 안은 레퍼런스의 짜임을 따르지 않습니다.
 첫 문장의 기준:
 ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
 대본 원칙:
 ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
-${PROVEN_NOTE}
 - label은 versionPlan.write.label 그대로, why는 어떤 시청자에게 맞는지 한 줄.
-- lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막, seconds는 구간 길이.
+- lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막.
 - 분량: 이 안은 ${shortLength(true)}
 - placeholders는 수강생이 읽는 글입니다. 수강생 화면에서 이 안의 이름은 versionPlan.name이고 다른 안들의 이름은 versionPlan.others의 name이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
 - 마무리는 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
-${SWIPE_CHECK}`
+${ONE_REVIEW}`
 
 const stagePrompts = {
   // Covers are 훅ai's own copywriting from the student's topic; references are not sent to this stage.
@@ -444,7 +467,7 @@ ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
 ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 ${PROVEN_NOTE}
 - ${LABEL_RULE} 레퍼런스를 따른 1안의 label은 "레퍼런스 공식 그대로"입니다, why는 어떤 시청자에게 맞는지 한 줄.
-- lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막, seconds는 구간 길이.
+- lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막.
 - ${LENGTH_RULE}
 - placeholders는 수강생이 읽는 글입니다. 수강생 화면에는 세 안이 순서대로 A안·B안·C안이라는 이름으로 보이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
 - 마무리는 레퍼런스의 마무리 장치를 옮기거나(1안), 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
@@ -498,6 +521,25 @@ export function referenceSentences(resolved) {
   const at = hook.length && firstBody ? lines.findIndex(line => squash(line).includes(firstBody)) : -1
   return { hook, body: lines.slice(at > 0 && at <= 4 ? at : 0) }
 }
+// The flow version A follows, as the reel's analysis already holds it: each step of its structure with the script lines
+// it covers (a step's quote marks where the step begins; lines up to the next step belong to it).  Null when the steps
+// cannot be laid on the script; the writer then reads the flow from the script itself (REFERENCE_VERSION).
+export function referenceFlow(resolved, sentences) {
+  const body = sentences?.body || [], steps = resolved?.structure?.excerpt?.steps || [], placed = []
+  for (const step of steps) {
+    const mark = squash(step?.quote).slice(0, 12), from = placed.at(-1)?.at ?? 0
+    const at = mark.length >= 4 ? body.findIndex((line, i) => i >= from && squash(line).includes(mark)) : -1
+    if (at < 0) continue
+    if (placed.length && placed.at(-1).at === at) placed.at(-1).jobs.push(clean(step.purpose, 200))
+    else placed.push({ at, jobs: [clean(step.purpose, 200)] })
+  }
+  if (placed.length < 2) return null
+  placed[0].at = 0
+  const segments = placed.map((p, i) => ({ sources: body.slice(p.at, placed[i + 1]?.at ?? body.length), job: p.jobs.filter(Boolean).join(' / ') }))
+  // Another reel's opening leads: it is the first segment, read as that reel's analysis reads it.
+  if (sentences.hook.length) segments.unshift({ sources: sentences.hook, job: clean(resolved.hook?.excerpt?.why || resolved.hook?.excerpt?.formula, 300) || '첫 문장' })
+  return { segments }
+}
 // Version A's segments as one reference-to-script pair each: the reference lines a segment follows and what it says now.
 const segmentList = raw => (Array.isArray(raw.segments) ? raw.segments : []).map(g => ({
   sources: (Array.isArray(g?.sources) ? g.sources : []).map(x => clean(x, 300)).filter(Boolean),
@@ -508,7 +550,7 @@ const segmentCheckSchema = obj({ changed: arr(obj({ source: str, spoken: str, wh
 async function changedSegments(providers, raw) {
   const pairs = segmentList(raw).filter(g => g.sources.length && g.lines.length).map(g => ({ source: clean(g.sources.join(' '), 600), spoken: clean(g.lines.map(l => l.spoken).join(' '), 800) }))
   if (!pairs.length) return []
-  const result = await providers.json('studio-script-check', `레퍼런스 대본의 한 구간(source)과, 그 구간을 다른 소재로 다시 쓴 구간(spoken)의 짝을 하나씩 대조합니다. 소재·단어·사실·문장 수·문장 길이가 다른 것은 당연하고 판정 기준이 아닙니다. spoken이 source가 시청자에게 하던 일(결과를 먼저 말하기, 습관을 찌르는 질문, 개수 예고, 하나씩 짚기, 항목 하나를 소개하고 이유를 대기, 앞 내용을 반전으로 잇기, 결과로 맺기, 행동 요청 같은 구간의 역할)을 같은 장치로 하는지만 봅니다. 그 일을 무엇으로 하는지(근거의 종류, 행동의 수단, 다루는 대상·사례·수치)는 소재라서 달라도 같은 일입니다. 시청자에게 무엇을 알려 주고 무엇을 아직 알려 주지 않는지는 장치입니다: source가 정체를 말하지 않고 가리키기만 한 것을 spoken이 그 구간에서 밝혔거나, source가 밝힌 것을 spoken이 감췄으면 장치가 바뀐 것입니다. 역할이 바뀌었거나, 역할을 하지 않고 일반적인 설명·조언으로 바뀐 짝만 changed에 source와 spoken을 그대로 옮겨 적고 why에 무엇이 달라졌는지 한 줄로 씁니다. 같은 일을 하면 적지 않습니다.`,
+  const result = await providers.json('studio-script-check', `레퍼런스 대본의 한 구간(source)과, 그 구간을 다른 소재로 다시 쓴 구간(spoken)의 짝을 하나씩 대조합니다. 소재·단어·사실·문장 수·문장 길이가 다른 것은 당연하고 판정 기준이 아닙니다. spoken이 source가 시청자에게 하던 일(결과를 먼저 말하기, 습관을 찌르는 질문, 개수 예고, 하나씩 짚기, 항목 하나를 소개하고 이유를 대기, 앞 내용을 반전으로 잇기, 결과로 맺기, 행동 요청 같은 구간의 역할)을 같은 장치로 하는지만 봅니다. 그 일을 무엇으로 하는지(근거의 종류, 행동의 수단, 다루는 대상·사례·수치)는 소재라서 달라도 같은 일입니다. 시청자에게 무엇을 알려 주고 무엇을 아직 알려 주지 않는지는 장치입니다: source가 정체를 말하지 않고 가리키기만 한 것을 spoken이 그 구간에서 밝혔거나, source가 밝힌 것을 spoken이 감췄으면 장치가 바뀐 것입니다. 가리키기만 한 것에 대해서도 source가 그 구간에서 드러낸 만큼(달라진 결과, 무엇과 상관없었는지 같은 방향)을 spoken이 같은 만큼 드러내는 것은 같은 장치이고, source가 말하지 않은 것(구체적인 방법·기준·이름)을 spoken이 말했을 때가 밝힌 것입니다. 역할이 바뀌었거나, 역할을 하지 않고 일반적인 설명·조언으로 바뀐 짝만 changed에 source와 spoken을 그대로 옮겨 적고 why에 무엇이 달라졌는지 한 줄로 씁니다. 같은 일을 하면 적지 않습니다.`,
     { pairs }, [], segmentCheckSchema)
   return (Array.isArray(result?.changed) ? result.changed : []).map(m => ({ source: clean(m?.source, 120), spoken: clean(m?.spoken, 160), why: clean(m?.why, 160) })).filter(m => m.source && m.why).slice(0, 8)
 }
@@ -608,15 +650,16 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
   // still to come) and again when it is final. Showing never fails the stage.
   const show = (index, option, checked) => { try { onVersion?.({ index, total: 3, label: clean(option?.label, 40), lines: normalizeLines(option?.lines).map(l => ({ part: l.part, spoken: l.spoken, seconds: l.seconds })), checked }) } catch { /* the screen's preview only */ } }
   // One draft: questions first when 훅ai may still ask, then one rewrite for whatever the checks found (gaps: checks done in code).
-  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false, onDraft = null } = {}) => {
+  const draft = async (prompt, schema, extra = {}, { ask = asking, gaps = () => [], rounds = 1, fix = '', best = false, deep = false, onDraft = null, lookup = true } = {}) => {
+    const dictionary = lookup ? shared : null
     const input = { ...context, ...extra }
-    let raw = await providersJson(providers, `studio-${stage}`, ask ? prompt : `${prompt}\n${NO_QUESTIONS}`, input, schema, shared)
+    let raw = await providersJson(providers, `studio-${stage}`, ask ? prompt : `${prompt}\n${NO_QUESTIONS}`, input, schema, dictionary)
     let asks = parseAsks(raw)
     if (asks.length && ask) return { asks }
     if (asks.length) {
       // 훅ai asked anyway: the unanswered points become its own call, and it drafts once more.
       const facts = [...(session.topic?.facts || []), ...asks.map(q => `${q.key}: 훅ai 재량(묻지 않고 정함)`)]
-      raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}`, { ...sessionContext({ ...session, topic: { ...(session.topic || {}), facts } }, resolved, knowledge), ...extra }, schema, shared)
+      raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}`, { ...sessionContext({ ...session, topic: { ...(session.topic || {}), facts } }, resolved, knowledge), ...extra }, schema, dictionary)
       asks = parseAsks(raw)
       if (asks.length) fail('STAGE_EMPTY', '훅ai가 초안을 내지 못했어요. 다시 시도해주세요.', 422)
     }
@@ -649,7 +692,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
       if (hit) {
         const drafts = review.versions
         const again = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft)을 점검했더니 draft.rewrite의 안에서 다음이 걸렸습니다: ${found.join(' / ')}. draft.rewrite의 안만 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다. draft.keep의 안은 점검을 통과해 그대로 쓰는 안이므로 다시 쓰지 않고, 새로 쓰는 안은 그 안들과 첫 문장 유형과 전개가 겹치지 않게 합니다. options에는 새로 쓴 안만 draft.rewrite와 같은 순서로 담습니다.${fix}`,
-          { ...input, draft: { rewrite: hit.map(i => drafts[i]), keep: drafts.filter((_, i) => !hit.includes(i)) } }, schema, shared)
+          { ...input, draft: { rewrite: hit.map(i => drafts[i]), keep: drafts.filter((_, i) => !hit.includes(i)) } }, schema, dictionary)
         const got = Array.isArray(again?.options) ? again.options : []
         // The answer holds exactly the versions asked for: they take their places. Every version written anew is a full
         // rewrite already. Anything else falls to the full rewrite below.
@@ -660,7 +703,13 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
         }
         if (got.length === raw.options.length) { raw = again; continue }
       }
-      raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안을 점검했더니 다음이 걸렸습니다: ${found.join(' / ')}. ${stage === 'thumbnail' ? '이 단계의 쓰는 기준' : stage === 'script' ? '이 단계의 기준과 원칙 7' : '원칙 7'}을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다.${fix}`, input, schema, shared)
+      // Version A is handed the draft the reads were made of.  Told only what was found, it wrote the whole script anew
+      // (65 to 124 seconds), and the new one was sent back for other lines.
+      if (stage === 'script' && Array.isArray(raw.segments)) {
+        raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft: 구간 순서대로의 lines)을 점검했더니 다음이 걸렸습니다: ${found.join(' / ')}. 걸린 구간은 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서 이것들이 없게 새로 쓰고, 걸리지 않은 구간은 draft의 줄을 그대로 둡니다. 새로 쓴 구간의 앞뒤가 이어지지 않게 되면 이어지도록 그 이웃 줄만 다듬습니다.${fix}`, { ...input, draft: segmentList(raw).map(g => ({ lines: g.lines })) }, schema, dictionary)
+        continue
+      }
+      raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안을 점검했더니 다음이 걸렸습니다: ${found.join(' / ')}. ${stage === 'thumbnail' ? '이 단계의 쓰는 기준' : stage === 'script' ? '이 단계의 기준과 원칙 7' : '원칙 7'}을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다.${fix}`, input, schema, dictionary)
     }
     if (best && tried.length) raw = tried.reduce((keep, t) => t.findings <= keep.findings ? t : keep).raw
     return { raw, reviews }
@@ -689,7 +738,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
     // Written once: no read after it and no rewrite (지영, 2026-12-14: "애초에 잘 쓰면 되잖아").  Measured on one plan,
     // six versions each way: the read sent four of six drafts back for one line each, the same line passed in one run
     // and not in another, and the script stage took 190 to 319 seconds with the read and 131 to 149 without it.
-    const settled = await Promise.allSettled(named.map(({ name, ...write }, i) => draft(ONE_VERSION_PROMPT, stageSchemas.script, { versionPlan: { name, write, others: named.filter((_, j) => j !== i) } }, { ask: false, rounds: 0 })
+    const settled = await Promise.allSettled(named.map(({ name, ...write }, i) => draft(ONE_VERSION_PROMPT, oneVersionSchema, { versionPlan: { name, write, others: named.filter((_, j) => j !== i) } }, { ask: false, rounds: 0, lookup: false })
       .then(d => { if (d?.raw?.options?.[0]) show(first + i, d.raw.options[0], true); return d })))
     const done = settled.flatMap(s => s.status === 'fulfilled' && Array.isArray(s.value?.raw?.options) && s.value.raw.options[0] ? [s.value] : [])
     if (!done.length) throw settled.find(s => s.status === 'rejected')?.reason || Object.assign(new Error('대본을 만들지 못했어요. 다시 시도해주세요.'), { code: 'STAGE_EMPTY', statusCode: 422, exposeMessage: true })
@@ -698,17 +747,25 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
   if (sentences) {
     // Gaps: reference sentences no segment carries (code), then two independent reads: segments doing another job than
     // their reference segment, and lines that do not sound like this speaker talking.
-    const gaps = async raw => {
-      const missing = [...uncoveredSentences(sentences, raw).map(line => `레퍼런스의 이 문장이 들어간 구간이 없음: "${line}"`), ...thinSegments(raw)]
-      if (missing.length) return missing
+    const flow = referenceFlow(resolved, sentences)
+    // The reference lines each written segment follows come from the flow, by position.
+    const attach = raw => flow ? { ...raw, segments: (Array.isArray(raw.segments) ? raw.segments : []).map((g, i) => ({ ...g, sources: flow.segments[i]?.sources || [] })) } : raw
+    const gaps = async written => {
+      const raw = attach(written)
+      if (flow && raw.segments.length !== flow.segments.length) return [`레퍼런스의 이 문장이 들어간 구간이 없음: 구간이 ${flow.segments.length}개여야 하는데 ${raw.segments.length}개임. referenceFlow.segments와 같은 수, 같은 순서로 씁니다`]
+      const thin = thinSegments(raw)
+      const missing = uncoveredSentences(sentences, raw).map(line => `레퍼런스의 이 문장이 들어간 구간이 없음: "${line}"`)
+      if (missing.length) return [...missing, ...thin]
+      // A draft with a thin segment is read as well.  The rewrite keeps the segments nothing was found in, so the reads
+      // hold after it; read only after the thin segment was mended, what they found had no rewrite left to go to.
       const [changed, awkward, weak] = await Promise.all([changedSegments(providers, raw), awkwardLines(providers, raw), weakContent(providers, session, [segmentList(raw).flatMap(g => g.lines)], knowledge.fieldKnowledge, { followsReference: true })])
-      const reads = [...changed.map(m => `구간 "${m.source}" → "${m.spoken}": ${m.why}`), ...awkward.map(m => `어색한 줄 "${m.line}": ${m.why}`), ...weak]
+      const reads = [...thin, ...changed.map(m => `구간 "${m.source}" → "${m.spoken}": ${m.why}`), ...awkward.map(m => `어색한 줄 "${m.line}": ${m.why}`), ...weak]
       // A draft whose flow and content hold is not written again for running long; one being written again anyway is told.
       return reads.length ? [...reads, ...longScript(raw)] : []
     }
     // B and C do not wait for A: they are told to differ from the reference's shape, which A keeps.
     const [a, others] = await Promise.all([
-      draft(REFERENCE_VERSION, referenceVersionSchema, { referenceSentences: sentences, referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 1, deep: true, best: true, onDraft: raw => show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(raw).flatMap(g => g.lines) }, false),
+      draft(flow ? REFERENCE_FLOW_VERSION : REFERENCE_VERSION, flow ? referenceFlowSchema : referenceVersionSchema, { ...(flow ? { referenceFlow: flow } : { referenceSentences: sentences }), referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { gaps, rounds: 1, deep: true, best: true, lookup: false, onDraft: raw => show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(raw).flatMap(g => g.lines) }, false),
         fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX })
         .then(a => { if (!a.asks) show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(a.raw).flatMap(g => g.lines) }, true); return a }),
       (async () => {

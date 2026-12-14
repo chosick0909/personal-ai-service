@@ -48,7 +48,11 @@ export function shapeError(schema, value, at = 'result') {
 // API asks it.  Writing (the topic talks, each stage's drafts, revisions) gets the guide in front and, but for the talks
 // (주제 찾기 and a plan's topic stage), which a student is waiting on, the longest thinking.
 const READING = /^studio-(answer-reading|brief-reading|category|research-kind|research-summary|script-check|script-read|script-content|script-plan)$/
-export const guided = operation => !READING.test(operation)
+// A script is written by its own guide, which already says how to read it again before handing it in.  The desk's guide
+// on top of it (several plans in the head, three reviews, rewrite until nothing is found) took a third of the time
+// again for the same scripts: three versions in 122 to 149 seconds with it, 89 to 104 without (2026-12-14, 전세).
+const PLAIN = /^studio-script$/
+export const guided = operation => !READING.test(operation) && !PLAIN.test(operation)
 const TALK = /^studio-(topic|ideas)$/
 export const effortFor = operation => READING.test(operation) || TALK.test(operation) ? 'high' : 'xhigh'
 

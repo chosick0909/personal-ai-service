@@ -5,7 +5,7 @@ import { linkUnread, proposalPatch, sessionHistory, topicPatch } from '../src/cr
 import { formulaFromReel } from '../src/creator-tools/studio/engine.js'
 import assert from 'node:assert/strict'
 import { studio2Enabled } from '../src/creator-tools/studio/access.js'
-import { resolveSources, generateStage, formulaFromSession, chat, startStage, answerAsk, resumeStageJob } from '../src/creator-tools/studio/engine.js'
+import { resolveSources, generateStage, formulaFromSession, chat, startStage, answerAsk, resumeStageJob, referenceFlow } from '../src/creator-tools/studio/engine.js'
 import { HOOK_LIBRARY, STRUCTURE_LIBRARY } from '../src/creator-tools/studio/library.js'
 import { STORY_FORMATS, splitHookFormulas } from '../src/creator-tools/success-reel-analysis.js'
 
@@ -134,6 +134,7 @@ test('version A that folds the reference into too few words is caught, and the b
   const writes = calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments)
   assert.equal(writes.length, 2, 'the rewrite carries the whole reference, so a wording note does not buy another rewrite')
   assert.match(writes[1].instructions, /구간의 말이 원문 분량의 절반에 못 미침/)
+  assert.match(writes[1].instructions, /어색한 줄/, 'a thin draft is read as well, so the one rewrite mends both')
   assert.deepEqual(value.options[0].lines.map(l => l.spoken), full.segments.flatMap(g => g.lines.map(l => l.spoken)))
   // a rewrite that still folds the reference gets one more, and the best draft is kept
   calls.length = 0; drafts.splice(0, 3, thin, thin, full)
@@ -1053,4 +1054,52 @@ test('먼저 된 안부터: a running script job shows each version once it is w
   await new Promise(r => setTimeout(r, 5))
   assert.equal(stagePreview('s3', 'script'), null, 'a new job does not show the last job\'s versions')
   held(); await next
+})
+
+test('version A reads the flow the reel’s analysis already holds: lines only, the checks read them against the kept reference lines, and a rewrite is handed its draft', async () => {
+  const db = fakeDb()
+  const ref = ['내가 이걸 몰라서 오래 손해를 봤는데 꼭 알아야 돼요.', '이것저것 다 해 봤지만 달라지는 게 없었어요.', '매일 해 봐도 그대로였어요.', '그런데 이걸 알고 나서부터 완전히 달라졌어요.', '방법은 캡션에 정리해 둘게요.']
+  const steps = [{ role: 'hook', quote: '내가 이걸 몰라서 오래 손해를 봤는데', purpose: '손실로 주목' }, { role: 'problem', quote: '이것저것 다 해 봤지만', purpose: '헛수고' }, { role: 'turn', quote: '그런데 이걸 알고 나서부터', purpose: '전환' }, { role: 'cta', quote: '방법은 캡션에', purpose: '캡션으로 넘김' }]
+  db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, structure: { ...analysis.structure, steps }, transcript: { korean: ref.join('\n'), source: 'audio' } }
+  const calls = []
+  const session = { id: 's1', user_id: 'u1', mode: 'single', brief: 'b', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } },
+    topic: { title: 't', facts: [], category: '일상', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true, askedStages: ['script'] }, thumbnail: { options: [{ text: 'x' }], chosen: 0 } }
+  const line = spoken => ({ part: 'body', spoken, onScreen: '' })
+  const written = ['제가 이걸 몰라서 두 주를 그냥 날렸는데 꼭 아셔야 돼요.', '이것저것 다 해 봤는데 달라지는 게 없었어요. 매일 나가도 그대로였어요.', '그런데 이걸 알고 나서부터 완전히 달라졌어요.', '기준은 캡션에 정리해 둘게요.']
+  const makeProviders = () => ({ json: async (op, instructions, input, _f, schema, shared) => { calls.push({ op, instructions, input, schema, shared })
+    if (schema.properties.changed) return { changed: [] }
+    if (schema.properties.awkward) return { awkward: calls.filter(c => c.schema.properties.awkward).length === 1 ? [{ line: written[1], why: '끊김' }] : [] }
+    if (schema.properties.weak) return { weak: [] }
+    if (schema.properties.segments) return { questions: [], check: { referenceTraces: [], unprovidedFacts: [], swipeRisks: [] }, withheld: { reference: '이것, 캡션으로 넘김', here: '기준', until: '캡션' }, segments: written.map(w => ({ lines: [line(w)] })), why: 'w', placeholders: [] }
+    if (schema.properties.versions) return { questions: [], versions: [{ label: '나', formula: 'f', opening: 'o', flow: 'fl', why: 'w' }, { label: '다', formula: 'f2', opening: 'o2', flow: 'fl2', why: 'w' }] }
+    return { options: [{ label: input.versionPlan.write.label, why: 'w', lines: [line('b1 문장입니다'), line('b2 문장입니다')] }], placeholders: [] } } })
+
+  assert.deepEqual(referenceFlow({ structure: { excerpt: { steps } } }, { hook: [], body: ref }).segments.map(g => [g.job, g.sources.length]), [['손실로 주목', 1], ['헛수고', 2], ['전환', 1], ['캡션으로 넘김', 1]], 'a step holds the lines up to the next step')
+  assert.equal(referenceFlow({ structure: { excerpt: { steps: [{ quote: '원문에 없는 말입니다', purpose: 'x' }] } } }, { hook: [], body: ref }), null, 'steps that cannot be laid on the script: the writer reads the flow itself')
+
+  const { value } = await generateStage({ db, makeProviders }, session, 'script')
+  const writes = calls.filter(c => c.op === 'studio-script' && c.schema.properties.segments)
+  assert.equal(writes.length, 2, 'one draft, one rewrite')
+  assert.match(writes[0].instructions, /referenceFlow는 레퍼런스 분석에서 이미 풀어 둔 흐름입니다/)
+  assert.doesNotMatch(writes[0].instructions, /레퍼런스 원문을 처음부터 끝까지 읽고/, 'the reference is not worked out again')
+  assert.match(writes[0].instructions, /research의 일반 사실이나 남의 조언으로 바꿔 채우지 않습니다/, 'a result the speaker did not give is left as a blank, as the segment check asks')
+  assert.equal(writes[0].input.referenceSentences, undefined)
+  assert.deepEqual(writes[0].input.referenceFlow.segments.map(g => g.sources), [ref.slice(0, 1), ref.slice(1, 3), ref.slice(3, 4), ref.slice(4)])
+  const segment = writes[0].schema.properties.segments.items.properties
+  assert.deepEqual(Object.keys(segment), ['lines'], 'the reference lines and their reading are not written out again')
+  assert.equal(segment.lines.items.properties.seconds, undefined, 'seconds are counted from the words')
+  assert.ok(writes[0].schema.properties.withheld)
+  // The checks read the written lines against the reference lines the flow kept.
+  assert.deepEqual(calls.find(c => c.op === 'studio-script-check').input.pairs.map(p => p.source), [ref[0], `${ref[1]} ${ref[2]}`, ref[3], ref[4]])
+  // The rewrite has the draft the reads were made of, and keeps what was not flagged.
+  assert.deepEqual(writes[1].input.draft.map(g => g.lines[0].spoken), written)
+  assert.match(writes[1].instructions, /걸리지 않은 구간은 draft의 줄을 그대로 둡니다/)
+  // The 공식 사전 goes to the call that picks from it, not to the writers.
+  assert.ok(calls.find(c => c.op === 'studio-script-plan').shared)
+  const apart = calls.filter(c => c.op === 'studio-script' && c.input.versionPlan)
+  assert.equal(apart.length, 2)
+  for (const c of [...writes, ...apart]) assert.equal(c.shared, null)
+  for (const c of apart) { assert.equal(c.schema.properties.check, undefined, 'a check nothing reads is not asked for'); assert.doesNotMatch(c.instructions, /provenFormulas|check\.swipeRisks/) }
+  assert.deepEqual(value.options[0].lines.map(l => l.spoken), written)
+  assert.equal(value.options[0].reference, true)
 })
