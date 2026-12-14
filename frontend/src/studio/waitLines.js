@@ -11,6 +11,19 @@ export const WAIT_LINES = [
   [35, '🏃 조금만 더요. 끝나면 바로 보여드릴게요. ✨'],
   [50, '🙌 이 화면을 떠나도 계속 만들어지니 걱정 마세요.'],
 ]
+// Why the wait is there: what 훅ai is really doing at this moment (the server reports it), said as the reason for the
+// wait and never as the wait being long. Shown beside 지영's lines above, which stay as they are.
+// researched: the plan holds web research, so "확인한 자료" is true to say.
+export function waitReason(doing, { stage = '', researched = false } = {}) {
+  if (doing === 'research') return '🔎 내용을 지어내지 않으려고, 주제를 웹에서 직접 찾아 확인하고 있어요.'
+  if (doing === 'checking') return '🧐 그대로 내보내지 않고, 다 쓴 대본을 시청자 입장에서 한 줄씩 다시 읽고 있어요.'
+  if (doing === 'rewriting') return '🛠️ 다시 읽다가 걸린 부분이 있어서, 그 부분을 고쳐 쓰고 있어요.'
+  if (doing !== 'writing') return ''
+  const from = researched ? '웹에서 확인한 자료와 알려 주신 내용만으로' : '지어낸 내용이 들어가지 않게, 알려 주신 내용만으로'
+  if (stage === 'script') return `✍️ ${from} 대본 세 안을 하나씩 따로 쓰고 있어요.`
+  if (stage === 'thumbnail') return `✍️ ${from} 썸네일 문구를 쓰고 있어요.`
+  return '✍️ 앞에서 정한 대본에 맞춰, 지어낸 내용 없이 쓰고 있어요.'
+}
 // While a reel analysis runs (the toast).
 export const ANALYSIS_TIPS = [
   [3, '👀 기다리는 동안 다른 릴스도 둘러보세요. 끝나면 여기서 알려드릴게요. 🔔'],

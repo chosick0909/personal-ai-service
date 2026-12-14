@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowRight, Check, Paperclip, RotateCcw, Send, Sparkles, Printer, Save, X, MessageSquareText, ChevronUp, PanelRightClose, GripVertical, ChevronDown, History, ScanSearch, Star, Play, Plus, GalleryHorizontalEnd } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Paperclip, RotateCcw, Send, Sparkles, Printer, Save, X, MessageSquareText, ChevronUp, PanelRightClose, GripVertical, ChevronDown, History, ScanSearch, Star, Play, Plus, GalleryHorizontalEnd, BookOpen } from 'lucide-react'
 import { useStudio } from '../context'
 import { toTop } from '../scroll'
 import { studio, stagesFor, SLOT_LABELS, readMaterials } from '../api'
@@ -9,6 +9,7 @@ import { DesignStage } from './CarouselDesign'
 import { CarouselProposal, CarouselDone } from './CarouselDone'
 import { AttachButton, AttachChips } from '../Attachments'
 import HookLoader from '../HookLoader'
+import { waitReason } from '../waitLines'
 import { CopyButton } from './ReferenceDetail'
 import HookAvatar from '../HookAvatar'
 import ChatWaitLine from '../ChatWait'
@@ -23,6 +24,9 @@ const CAROUSEL_SLOTS = { structure: '구성', design: '디자인', caption: '캡
 // Wide screens dock the chat to the right edge (open by default, folds away); narrow screens use a bottom sheet.
 const wide = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1101px)').matches
 const GEN_STAGES = ['재료 모으는 중', '훅ai가 쓰는 중', '정리하는 중']
+// The gauge follows what the server says 훅ai is doing; without that word (an older job, a carousel) it follows the clock.
+const DOING_STAGE = { research: 0, writing: 1, checking: 2, rewriting: 2 }
+const genStage = (doing, elapsed) => DOING_STAGE[doing] ?? (elapsed < 5 ? 0 : elapsed < 60 ? 1 : 2)
 const mergeMessages = (a, b) => { const seen = new Set(a.map(m => m.id)); return [...a, ...b.filter(m => !seen.has(m.id))] }
 const chosenOf = f => f ? (f.custom ? { text: f.custom, custom: true } : f.options?.[f.chosen ?? 0]) : null
 
@@ -314,6 +318,23 @@ const scriptText = lines => (lines || []).map(l => l.spoken).join('\n')
 const totalSeconds = lines => (lines || []).reduce((sum, l) => sum + estimateLineSeconds(l.spoken), 0)
 const captionText = c => c ? `${c.text || ''}${c.hashtags?.length ? `\n\n${c.hashtags.map(t => `#${t}`).join(' ')}` : ''}` : ''
 
+// 출처 보기: a line whose content 훅ai took from its web research is underlined with a * (the line names the research
+// items it leans on, the script keeps their text and page), and the pages are listed under the script.
+const citedLine = (line, script) => Boolean(line?.cites?.length && script?.sources?.some(x => line.cites.includes(x.ref)))
+const hostOf = url => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '원문' } }
+function ScriptSources({ lines, script }) {
+  const [open, setOpen] = useState(false)
+  const byRef = new Map((script?.sources || []).map(x => [x.ref, x]))
+  const cited = (lines || []).map(l => ({ spoken: l.spoken, items: (l.cites || []).map(c => byRef.get(c)).filter(Boolean) })).filter(l => l.items.length)
+  if (!cited.length) return null
+  return <div className="st-sources">
+    <div className="st-row" style={{ gap: 10, flexWrap: 'wrap' }}><button type="button" className="st-btn st-btn-sm" aria-expanded={open} onClick={() => setOpen(o => !o)}><BookOpen size={15} />출처 보기 · {cited.length}{open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
+      <span className="st-muted st-small">밑줄과 <b className="st-cite-star">*</b> 표시가 있는 문장은 훅ai가 웹에서 조사한 자료를 바탕으로 쓴 내용이에요.</span></div>
+    {open && <ol className="st-sources-list">{cited.map((l, i) => <li key={i}><strong>“{l.spoken}”</strong>
+      {l.items.map(x => <div key={x.ref} className="st-source"><span>{x.text}</span>{/^https:\/\//.test(x.url || '') ? <a href={x.url} target="_blank" rel="noopener noreferrer">{hostOf(x.url)}에서 원문 보기</a> : <span className="st-muted st-small">원문 주소가 남아 있지 않아요</span>}</div>)}</li>)}</ol>}
+  </div>
+}
+
 // Line editor shared by the 대본 stage and the finished plan: sentences, captions and seconds are editable in place.
 function ScriptEditor({ session, save, onQuick, title = '대본' }) {
   const s = session.script
@@ -369,9 +390,10 @@ function ScriptEditor({ session, save, onQuick, title = '대본' }) {
       <div className="st-line-part"><button type="button" className="st-line-grip" aria-label={`${i + 1}번째 문장 순서 옮기기 (끌거나 위·아래 화살표)`} title="끌어서 순서 바꾸기"
         onPointerDown={e => startDrag(e, i)} onKeyDown={e => { if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); moveLine(i, i - 1) } else if (e.key === 'ArrowDown' && i < lines.length - 1) { e.preventDefault(); moveLine(i, i + 1) } }}><GripVertical size={18} /></button>
         <small>{estimateLineSeconds(l.spoken)}초</small></div>
-      <div><textarea value={l.spoken} rows={Math.max(1, Math.ceil(l.spoken.length / 34))} onChange={e => edit(i, { spoken: e.target.value })} aria-label={`${i + 1}번째 문장`} /></div>
+      <div className="st-line-cell"><textarea className={citedLine(l, s) ? 'is-cited' : undefined} value={l.spoken} rows={Math.max(1, Math.ceil(l.spoken.length / 34))} onChange={e => edit(i, { spoken: e.target.value })} aria-label={`${i + 1}번째 문장`} />{citedLine(l, s) && <b className="st-cite-star" title="훅ai가 조사한 자료를 바탕으로 쓴 문장이에요. 아래 '출처 보기'에서 확인할 수 있어요.">*</b>}</div>
       <button type="button" className="st-icon-btn" style={{ width: 36, height: 36 }} aria-label="이 문장 삭제" onClick={() => setLines(ls => { const next = ls.filter((_, j) => j !== i); debounced(next); return next })}><X size={16} /></button>
     </div>)}</div>
+    <ScriptSources lines={lines} script={s} />
     {/* The total again at the bottom, so it stays in sight after scrolling through a long script. */}
     <div className="st-quick"><span className="st-quick-total">전체 예상 {total}초</span>{onQuick && ['첫 문장 더 세게', '더 짧게', '더 길게', '더 친근하게', '마무리 멘트 바꾸기'].map(q => <button type="button" key={q} className="st-chip st-chip-soft" onClick={() => onQuick(q)}>{q}</button>)}</div>
     {showHistory && <HistoryModal title="대본" versions={versions} onClose={() => setShowHistory(false)} />}
@@ -401,7 +423,7 @@ function ScriptStage({ session, save, onQuick }) {
       <div className="st-options st-options-scripts">{s.options.map((o, i) => <button type="button" key={i} className="st-option" aria-pressed={s.chosen === i} onClick={() => save({ script: { chosen: i } }).then(() => toEditor('st-script-editor'))}>
         <div className="st-option-top"><span className="st-pill">{OPTION_NAME[i]}</span><span className="st-muted st-small">예상 {totalSeconds(o.lines)}초</span><span className="st-option-check"><Check size={16} /></span></div>
         <strong style={{ fontSize: 16 }}>{optionTitle(o.label)}</strong>
-        <ol className="st-option-lines">{o.lines.map((l, j) => <li key={j}>{l.spoken}</li>)}</ol>
+        <ol className="st-option-lines">{o.lines.map((l, j) => citedLine(l, s) ? <li key={j} className="is-cited"><span>{l.spoken}</span><b className="st-cite-star">*</b></li> : <li key={j}>{l.spoken}</li>)}</ol>
         <span className="st-why">{o.why}</span></button>)}</div></section>
     <ScriptEditor session={session} save={save} onQuick={onQuick} />
   </div>
@@ -623,7 +645,8 @@ export default function PlanWizard({ sessionId }) {
         ? <a key={slot} className="st-pill st-pill-gray st-pill-link" style={{ fontSize: 14 }} href={s.permalink || `/studio?p=reference&ref=${encodeURIComponent(s.id)}`} target="_blank" rel="noreferrer" title="레퍼런스 영상 보기"><Play size={13} />{SLOT_LABELS[slot]} · {s.label}</a>
         : <span key={slot} className="st-pill st-pill-gray" style={{ fontSize: 14 }}>{SLOT_LABELS[slot]} · {s.label}</span>)}</div>}
       {session.ask && session.ask.stage === session.stage && !generating ? <AskCard ask={session.ask} busy={chatBusy} onAnswer={a => send(a, { openChat: false })} />
-        : generating ? <div className="st-stack">{session.stage === 'script' && <ScriptPreview preview={session.job?.preview} />}<HookLoader title={`훅ai가 ${STAGES.find(([id]) => id === session.stage)?.[1]} 만드는 중`} stages={GEN_STAGES} stageIndex={elapsed < 5 ? 0 : elapsed < 60 ? 1 : 2} startedAt={session.job.startedAt} />
+        : generating ? <div className="st-stack">{session.stage === 'script' && <ScriptPreview preview={session.job?.preview} />}<HookLoader title={`훅ai가 ${STAGES.find(([id]) => id === session.stage)?.[1]} 만드는 중`} stages={GEN_STAGES} stageIndex={genStage(session.job?.doing, elapsed)} startedAt={session.job.startedAt}
+            reason={waitReason(session.job?.doing, { stage: session.stage, researched: Boolean(session.topic?.research && !session.topic.research.failed) })} />
             <div className="st-row" style={{ justifyContent: 'center', gap: 8 }}>
               <button type="button" className="st-btn st-btn-ghost" onClick={cancel}><X size={18} />취소하고 돌아가기</button>
               {skippable.has(session.stage) && <button type="button" className="st-btn st-btn-ghost" onClick={skipRunning}>이 단계 건너뛰기<ArrowRight size={18} /></button>}

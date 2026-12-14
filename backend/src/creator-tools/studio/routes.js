@@ -16,7 +16,7 @@ import { reelScopeFor } from '../access.js'
 import { STAGE_OPENERS, HOOKAI_SYSTEM } from './persona.js'
 import { planContextFor } from './plan-context.js'
 import { readBrief } from './research.js'
-import { SLOTS, resolveSources, openerMessage, chat, startStage, formulaFromSession, formulaFromReel, buildStyleCard, answerAsk, resumeStageJob, openingOf, cancelStage, MAX_SCRIPT_LINES, formatOf, stageOrder, nextStageOf, stagePreview } from './engine.js'
+import { SLOTS, resolveSources, openerMessage, chat, startStage, formulaFromSession, formulaFromReel, buildStyleCard, answerAsk, resumeStageJob, openingOf, cancelStage, MAX_SCRIPT_LINES, formatOf, stageOrder, nextStageOf, stagePreview, stageActivity } from './engine.js'
 import { THUMBNAIL_BUCKET, classifyReelCategories, isCarousel, reelsOnly, postUrl, slidesKey } from '../success-reels.js'
 import { BUCKET } from '../store.js'
 import { instagramPostUrl } from '../reference-quality.js'
@@ -57,6 +57,8 @@ const text = (value, max) => typeof value === 'string' ? value.normalize('NFC').
 
 // Version history: what the student is about to replace is kept first, newest at the top, ten deep.
 const remember = (field, value, note) => value ? [{ note, at: new Date().toISOString(), value }, ...(field?.history || [])].slice(0, 10) : field?.history || []
+// 출처 보기: a line the student edits keeps the marks it had, as long as the script holds that source.
+const lineCites = (line, script) => { const held = new Set((script?.sources || []).map(x => x.ref)); return [...new Set(Array.isArray(line?.cites) ? line.cites : [])].filter(c => held.has(c)).slice(0, 4) }
 const currentScript = s => s?.edited || s?.options?.[s?.chosen ?? 0]?.lines || null
 const currentCaption = c => c?.edited || c?.options?.[c?.chosen ?? 0] || null
 const optionName = i => `${'ABC'[i] || i + 1}안`
@@ -89,7 +91,7 @@ export function topicPatch(row, topic, { keep = false } = {}) {
 const publicSession = row => ({ id: row.id, mode: row.mode, format: row.format || 'reel', stage: row.stage, title: row.title, sources: row.sources, brief: row.brief, attachments: row.attachments,
   topic: row.topic, thumbnail: row.thumbnail, hook: row.hook, opening: openingOf(row), script: row.script, filming: row.filming, caption: row.caption,
   ...(row.format === 'carousel' ? { cover: row.cover, body: row.body, slides: row.slides, design: row.design } : {}), memo: row.memo, placeholders: row.placeholders, ask: row.ask,
-  job: { status: row.job_status, stage: row.job_stage, error: row.job_error, startedAt: row.job_started_at, ...(row.job_status === 'running' && stagePreview(row.id, row.job_stage) ? { preview: stagePreview(row.id, row.job_stage) } : {}) }, createdAt: row.created_at, updatedAt: row.updated_at })
+  job: { status: row.job_status, stage: row.job_stage, error: row.job_error, startedAt: row.job_started_at, ...(row.job_status === 'running' && stageActivity(row.id, row.job_stage) ? { doing: stageActivity(row.id, row.job_stage) } : {}), ...(row.job_status === 'running' && stagePreview(row.id, row.job_stage) ? { preview: stagePreview(row.id, row.job_stage) } : {}) }, createdAt: row.created_at, updatedAt: row.updated_at })
 const publicMessage = row => ({ id: row.id, role: row.role, stage: row.stage, content: row.content, meta: row.meta, createdAt: row.created_at })
 
 function normalizeSources(value) {
@@ -240,7 +242,7 @@ export function registerStudioRoutes(router) {
       if (typeof change.custom === 'string' && 'custom' in next) next.custom = text(change.custom, 200) || null
       // Picking an option or typing one's own replaces a chat-applied version.
       if ((Number.isInteger(change.chosen) || typeof change.custom === 'string') && next.applied) next.applied = null
-      if (field === 'script' && Array.isArray(change.edited)) next.edited = change.edited.map(l => ({ part: ['hook', 'body', 'cta'].includes(l?.part) ? l.part : 'body', spoken: text(l?.spoken, 400), onScreen: text(l?.onScreen, 60), seconds: Math.max(1, Math.min(180, Math.round(Number(l?.seconds) || 3))) })).filter(l => l.spoken).slice(0, MAX_SCRIPT_LINES)
+      if (field === 'script' && Array.isArray(change.edited)) next.edited = change.edited.map(l => { const cites = lineCites(l, row.script); return { part: ['hook', 'body', 'cta'].includes(l?.part) ? l.part : 'body', spoken: text(l?.spoken, 400), onScreen: text(l?.onScreen, 60), seconds: Math.max(1, Math.min(180, Math.round(Number(l?.seconds) || 3))), ...(cites.length ? { cites } : {}) } }).filter(l => l.spoken).slice(0, MAX_SCRIPT_LINES)
       if (field === 'caption' && change.edited && typeof change.edited === 'object') next.edited = { text: text(change.edited.text, 2200), hashtags: (Array.isArray(change.edited.hashtags) ? change.edited.hashtags : []).map(t => text(t, 40).replace(/^#+/, '')).filter(Boolean).slice(0, 8) }
       patch[field] = next
     }

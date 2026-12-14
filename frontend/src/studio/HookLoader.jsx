@@ -13,7 +13,7 @@ function Typed({ text }) {
   return <span>{shown}<i className="st-cursor" /></span>
 }
 
-export default function HookLoader({ title = '훅ai가 만드는 중', stages = [], stageIndex = 0, startedAt, lines = WAIT_LINES, note = '이 화면을 떠나도 계속 만들어져요. 끝나면 알려드릴게요.' }) {
+export default function HookLoader({ title = '훅ai가 만드는 중', stages = [], stageIndex = 0, startedAt, lines = WAIT_LINES, reason = '', note = '이 화면을 떠나도 계속 만들어져요. 끝나면 알려드릴게요.' }) {
   const [elapsed, setElapsed] = useState(0)
   const [quiz] = useState(() => QUIZZES[Math.floor(Math.random() * QUIZZES.length)])
   const [picked, setPicked] = useState(null)
@@ -32,6 +32,8 @@ export default function HookLoader({ title = '훅ai가 만드는 중', stages = 
     <div className="st-loader-top"><HookAvatar size={38} />{title}</div>
     <div className="st-gauge"><i style={{ width: `${percent}%` }} /></div>
     <div className="st-loader-stage"><span>{stages[stageIndex] || '준비 중'}</span><span>{elapsed}초</span></div>
+    {/* What 훅ai is doing right now and why (waitReason): the reason for the wait, above the witty lines. */}
+    {reason && <div className="st-loader-reason">{reason}</div>}
     {line && <div className="st-loader-msg"><Typed key={line} text={line} /></div>}
     {showQuiz && <div className="st-quiz">
       <strong>🧩 기다리는 김에 퀴즈 하나! {quiz.q}</strong>

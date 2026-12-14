@@ -9,7 +9,7 @@ import { estimateLineSeconds, durationCharacterRange, spokenCharacterCount, TOPI
 import { COVER_PRINCIPLES, COVER_PRINCIPLE_NAMES, coverHint, SCRIPT_PRINCIPLES, HOOK_PRINCIPLES, CONTENT_PRINCIPLE } from './copy-principles.js'
 import { fieldKnowledge } from './knowledge.js'
 import { libraryEntry, coverKnowledge, provenFormulas } from './formula-study.js'
-import { prepareTopic, researchFresh } from './research.js'
+import { prepareTopic, researchFresh, UNNAMED_NOTE } from './research.js'
 import { canRecommend } from './access.js'
 import { STORY_TEMPLATES } from './story-templates.js'
 import { planWait } from './plan-desk.js'
@@ -120,7 +120,7 @@ function sessionContext(session, resolved, extras = {}) {
     answers: session.topic?.answers || [],
     topic: session.topic ? { title: session.topic.title, angle: session.topic.angle, promise: session.topic.promise, facts: session.topic.facts, audience: session.topic.audience, category: session.topic.category } : null,
     // What 훅ai looked up on the web about the topic before planning (public facts with sources).
-    research: session.topic?.research && !session.topic.research.failed ? { subject: session.topic.research.subject, facts: session.topic.research.facts, reviews: session.topic.research.reviews || [], unconfirmed: session.topic.research.unconfirmed || [], viewerQuestions: session.topic.research.viewerQuestions, avoid: session.topic.research.avoid } : null,
+    research: session.topic?.research && !session.topic.research.failed ? { subject: session.topic.research.subject, facts: session.topic.research.facts, reviews: session.topic.research.reviews || [], unconfirmed: session.topic.research.unconfirmed || [], viewerQuestions: session.topic.research.viewerQuestions, avoid: session.topic.research.avoid, ...(session.topic.research.unnamed ? { note: UNNAMED_NOTE } : {}) } : null,
     // How 훅ai read the student's key words at the cover stage, so every later stage keeps the same meaning.
     briefReading: !correctionsOf(session).length && session.thumbnail?.plan?.terms?.length ? { terms: session.thumbnail.plan.terms, purpose: session.thumbnail.plan.purpose } : null,
     thumbnail: chosen('thumbnail'), hook: openingOf(session),
@@ -288,7 +288,9 @@ async function reviseFilming(deps, session, providers, input) {
 }
 
 function normalizeProposal(stage, p, session = null) {
-  if (stage === 'script') { const lines = normalizeLines(p.lines), option = VERSION_NAMES.indexOf(clean(p.version, 10).replace(/\s/g, ''))
+  if (stage === 'script') { const marked = new Map([...(session?.script?.edited || []), ...(session?.script?.options || []).flatMap(o => o.lines || [])].filter(l => l.cites?.length).map(l => [l.spoken, l.cites]))
+    // 출처 보기: a line the revision left word for word keeps its mark; a rewritten line is the revision's own words.
+    const lines = normalizeLines(p.lines).map(({ cites: _own, ...l }) => marked.has(l.spoken) ? { ...l, cites: marked.get(l.spoken) } : l), option = VERSION_NAMES.indexOf(clean(p.version, 10).replace(/\s/g, ''))
     return lines.length >= 2 ? { stage, summary: clean(p.summary, 200), lines, ...(option >= 0 && session?.script?.options?.[option] ? { option } : {}) } : null }
   if (stage === 'caption') { const text = clean(p.text, 2200); return text ? { stage, summary: clean(p.summary, 200), text, hashtags: list(p.hashtags, 40, 8).map(t => t.replace(/^#+/, '')) } : null }
   if (stage === 'thumbnail') { const text = clean(p.text, 200); return text ? { stage, summary: clean(p.summary, 200), text, onScreen: clean(p.onScreen, 40) } : null }
@@ -305,8 +307,27 @@ export function normalizeFilming(raw) {
 }
 // A script line cap well above any reel: a long reference (40+ transcript lines) cut at 24 lost its ending and its call to action.
 export const MAX_SCRIPT_LINES = 60
+// 출처 보기: a script line names the research items its content was taken from (사실N: research.facts, 후기N: research.reviews,
+// counted from 1). Kept on the line as written; the screen looks the item and its page up on the plan's research.
+export const CITE_REF = /^(사실|후기)([1-9]\d?)$/
+const citesOf = line => [...new Set((Array.isArray(line?.cites) ? line.cites : []).map(c => clean(c, 12)).filter(c => CITE_REF.test(c)))].slice(0, 4)
+// The research as the script stage reads it: every fact and review carries the ref a line cites it by.
+export const citable = research => research ? { ...research, facts: (research.facts || []).map((text, i) => ({ ref: `사실${i + 1}`, text })), reviews: (research.reviews || []).map((text, i) => ({ ref: `후기${i + 1}`, text })) } : research
+// The pages behind a script's cited lines, kept on the script itself (research done again later renumbers its items).
+// A ref the research does not hold is dropped from its line.
+export function withSources(options, research) {
+  const found = new Map()
+  const item = ref => { if (found.has(ref)) return found.get(ref)
+    const [, kind, n] = ref.match(CITE_REF) || [], facts = kind === '사실'
+    const text = clean((facts ? research?.facts : research?.reviews)?.[n - 1], 400), url = (facts ? research?.factSources : research?.reviewSources)?.[n - 1]
+    const source = text ? { ref, text, url: /^https:\/\//.test(url || '') ? url : '' } : null
+    if (source) found.set(ref, source)
+    return source }
+  const kept = options.map(o => ({ ...o, lines: o.lines.map(({ cites, ...l }) => { const valid = (cites || []).filter(item); return valid.length ? { ...l, cites: valid } : l }) }))
+  return { options: kept, ...(found.size ? { sources: [...found.values()] } : {}) }
+}
 function normalizeLines(lines) {
-  return (Array.isArray(lines) ? lines : []).map(l => ({ part: PARTS.includes(l?.part) ? l.part : 'body', spoken: clean(l?.spoken, 400), onScreen: clean(l?.onScreen, 60) })).filter(l => l.spoken).slice(0, MAX_SCRIPT_LINES)
+  return (Array.isArray(lines) ? lines : []).map(l => { const cites = citesOf(l); return { part: PARTS.includes(l?.part) ? l.part : 'body', spoken: clean(l?.spoken, 400), onScreen: clean(l?.onScreen, 60), ...(cites.length ? { cites } : {}) } }).filter(l => l.spoken).slice(0, MAX_SCRIPT_LINES)
     // Seconds come from the words, not the model's guess, so the editor, print view and saved formulas agree.
     .map(l => ({ ...l, seconds: estimateLineSeconds(l.spoken) }))
 }
@@ -316,7 +337,7 @@ const questions = arr(obj({ key: str, question: str, chips: arr(str) }))
 // What 훅ai found when it re-read its own draft (persona rule 8); anything listed triggers one rewrite.
 const check = obj({ referenceTraces: arr(str), unprovidedFacts: arr(str), swipeRisks: arr(str) })
 // A script line as 훅ai writes it.  (Its seconds are counted from the words: normalizeLines.)
-const scriptLine = obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str })
+const scriptLine = obj({ part: { type: 'string', enum: PARTS }, spoken: str, onScreen: str, cites: arr(str) })
 // Version A from a reference reel: one beat per reference sentence, in order.
 const referenceVersionSchema = obj({ questions, check, segments: arr(obj({ sources: arr(str), job: str, lines: arr(scriptLine) })), why: str, placeholders: arr(str) })
 // Version A on a flow already read (referenceFlow): the lines only, segment by segment.
@@ -352,6 +373,9 @@ const SCRIPT_IS_FINAL = `대본(script)은 수강생이 마지막으로 다듬�
 // A student who leaves the picks to 훅ai ("알아서") still gets a reel with real names in it: told only to write "without
 // that fact", the first draft named nothing ("이것들은 없어지면 또 살 거예요"), the read sent every version back,
 // and the names found by the research went in on the rewrite.
+// 출처 보기: the writer says which research item a line's content came from (it knows; matching the finished words
+// back to the research afterwards cannot tell a paraphrase from the speaker's own words).
+const CITES = '- 줄마다 cites: research.facts와 research.reviews의 항목에는 ref(사실1, 후기1처럼)가 붙어 있습니다. 그 줄이 말하는 내용(숫자·기준·방법·이름·남이 겪은 일)을 그 항목에서 가져왔으면 그 ref를 적습니다. 화자 본인의 이야기나 research에 없는 말만 있는 줄은 []입니다. cites는 쓴 줄이 어디서 왔는지만 적는 칸입니다: 무엇을 쓸지는 위의 기준대로 정하고, 출처를 달려고 research의 내용을 더 넣지 않습니다.'
 export const ASK_RULE = `질문 규칙: 없으면 이 영상이 성립하지 않는 사실(영상이 바로 그것에 대한 대상의 이름, 영상의 중심이 되는 경험이나 수치)이 topic.facts, brief, attachments, answers 어디에도 없을 때만 questions에 담아 먼저 묻습니다. brief의 핵심 구절에 누가 하는 일인지가 적혀 있지 않으면 그 자리에 화자를 넣은 뜻과 시청자를 넣은 뜻을 각각 만들어 보고, 둘 다 말이 되면서 서로 다른 영상이 되면 두 가지 뜻으로 읽히는 것입니다. brief의 핵심 구절이 이렇게 서로 다른 영상이 되는 두 가지 뜻으로 읽히고(누가 하는 일인지, 누구에게 무엇을 말하려는지가 갈림) corrections로도 정해지지 않았으면 그것을 가장 먼저 묻고, chips에 각 뜻을 수강생 입장의 한 문장으로 적습니다. 이 화자가 무엇을 꼽느냐가 곧 내용이 되는 영상(누가 말해도 같은 사실을 전하는 영상이 아니라, 화자의 노하우·관찰·경험·생각에서 알맹이가 나오는 영상)인데 알맹이가 될 내용이 하나도 주어지지 않았으면 그것도 묻고, 이때 chips에는 수강생이 '맞아, 이거야' 하고 고를 수 있는 구체적인 알맹이 후보를 서로 다르게 적습니다. brief에 '이 주제를 찍으려면 필요하다고 훅ai가 적어 둔 것'이 있으면 그것은 주제를 잡을 때 이 영상에 필요하다고 본, 수강생에게 아직 받지 않은 재료입니다. 그 가운데 화자 본인만 말할 수 있고 영상의 알맹이가 될 것(겪은 일, 그때의 결과, 수치)이 brief·topic.facts·answers 어디에도 없으면, 수강생이 자기 이야기로 만들려던 영상에서 그 이야기가 빠지는 것이므로 그것을 먼저 묻습니다(가장 값진 것부터). 화면에 쓸 자료(녹화, 사진, 소품, 장면)는 묻지 않습니다. 질문은 최대 2개, 한 번에 답할 수 있게 구체적으로. 질문은 하나씩 차례로 보여 주고 둘째 질문은 첫 답을 듣기 전에 정해지므로, 두 질문은 서로 다른 것을 묻습니다: 사람이 첫 질문에 답하다 보면 함께 말하게 될 내용(같은 일의 때·양·횟수·까닭)은 둘째 질문으로 따로 떼지 않고 첫 질문 하나에 담습니다. key는 짧은 식별자. chips는 바로 누를 수 있는 답 2~3개이며 그중 하나는 반드시 "알아서 해주세요"입니다. ${CHIP_RULE} questions가 있으면 다른 항목은 전부 빈 값([] 또는 "")으로 둡니다. 그 밖의 세부(표현, 장면, 말투, 길이 등)는 묻지 말고 훅ai가 정합니다. "모름/없음/알아서/훅ai 재량"으로 답한 사실은 다시 묻지 않고, 그 사실 없이도 성립하게 씁니다. 수강생이 맡긴 것이 영상의 알맹이가 될 대상(화자가 무엇을 꼽는지)이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다: research에 있는 실제 대상 가운데 주제에 맞는 것을 훅ai가 골라 이름으로 말하고, 그 대상에 대해 research에서 확인된 사실과 다른 사람들의 후기로 그 자리를 채웁니다. 화자가 직접 겪어야만 말할 수 있는 것(써 본 결과, 화자가 내린 판정)은 지어내지 않고, 시청자가 그 대상을 두고 직접 확인할 수 있는 기준이나 장면으로 바꿔 말합니다. research에도 쓸 대상이 없을 때만 대상 없이 성립하게 씁니다. placeholders는 단계 규칙이 빈칸을 허락한 경우에만 채웁니다.`
 // After one round of questions (or once the student says "알아서"), 훅ai drafts with what it has: a quick draft the student can revise beats another question.
 export const NO_QUESTIONS = `이번에는 질문하지 않습니다(questions는 빈 배열). 이미 한 번 물었거나 수강생이 훅ai에게 맡겼습니다. 주어진 사실만으로 반드시 완성된 안을 냅니다.`
@@ -377,7 +401,8 @@ const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 �
 - check: ${SCRIPT_RISKS_ONLY}
 - 레퍼런스의 장치가 일반적인 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. 다만 모든 문장은 따로 떼어 읽어도 말이 되어야 하고(원칙 9), 수강생의 말투(voice)로 씁니다.
 - 다 쓴 뒤 화자가 카메라 앞에서 처음부터 끝까지 이어서 말한다고 생각하고 소리 내어 읽습니다. 앞 줄에서 다음 줄로 이야기가 끊기는 곳, 이 화자가 자기 이야기를 할 때 쓰지 않을 말, 조사·어미가 맞지 않는 곳, 같은 말의 반복을 찾아, 구간의 일과 장치는 지키면서 고친 최종본을 냅니다.
-- why: 이 안이 어떤 시청자에게 맞는지 한 줄.`
+- why: 이 안이 어떤 시청자에게 맞는지 한 줄.
+${CITES}`
 // Version A on a flow already read.  The reel's analysis holds its steps; asked to work the flow out again in every
 // write (group the script, copy each group out, say what it does), the writer spent more of its answer on the reference
 // than on the script (원문 407자 + 풀이 683~996자 for a script of 383~429자) and grouped the same reel six ways one time
@@ -439,6 +464,7 @@ ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
 ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 - label은 versionPlan.write.label 그대로, why는 어떤 시청자에게 맞는지 한 줄.
 - lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막.
+${CITES}
 - 분량: 이 안은 ${shortLength(true)}
 - placeholders는 수강생이 읽는 글입니다. 수강생 화면에서 이 안의 이름은 versionPlan.name이고 다른 안들의 이름은 versionPlan.others의 name이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
 - 마무리는 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
@@ -468,6 +494,7 @@ ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 ${PROVEN_NOTE}
 - ${LABEL_RULE} 레퍼런스를 따른 1안의 label은 "레퍼런스 공식 그대로"입니다, why는 어떤 시청자에게 맞는지 한 줄.
 - lines: part는 hook/body/cta, spoken은 화자가 소리 내어 말할 문장만(짧고 구어체. 화면에 보일 것·행동·연출 메모는 spoken에 넣지 않고 촬영·편집 단계에 맡깁니다), onScreen은 그 구간 자막.
+${CITES}
 - ${LENGTH_RULE}
 - placeholders는 수강생이 읽는 글입니다. 수강생 화면에는 세 안이 순서대로 A안·B안·C안이라는 이름으로 보이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
 - 마무리는 레퍼런스의 마무리 장치를 옮기거나(1안), 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
@@ -632,11 +659,15 @@ export function uncoveredSentences(sentences, raw) {
 export const mayAsk = session => !(session.topic?.askedStages?.length > 0) && !session.topic?.delegated
 // The questions a draft came back with instead of a draft.
 export const parseAsks = value => (Array.isArray(value?.questions) ? value.questions : []).map(q => ({ key: clean(q.key, 40) || 'info', question: clean(q.question, 300), chips: [...new Set([...chipList(q.chips, 3), '알아서 해주세요'])] })).filter(q => q.question).slice(0, 2)
-export async function generateStage(deps, session, stage, { onVersion = null } = {}) {
+export async function generateStage(deps, session, stage, { onVersion = null, onActivity = null } = {}) {
+  // What 훅ai is doing right now, for the waiting screen (it tells the student why the wait is there). Never fails the stage.
+  const note = activity => { try { onActivity?.(activity) } catch { /* the screen's note only */ } }
   // The first draft of a plan waits for its field and web research; later stages reuse what is saved.
+  if (stage !== 'topic' && session.topic?.title && !researchFresh(session)) note('research')
   if (stage !== 'topic' && session.topic?.title && (!researchFresh(session) || !session.topic.categoryChecked)) session = await prepareTopic(deps, session, deps.makeProviders(planWait(session.user_id, 180000), session.user_id))
   const format = formatOf(session)
   if (format) return format.generate(deps, session, stage, { asking: mayAsk(session) })
+  note('writing')
   const resolved = stage === 'thumbnail' ? {} : await resolveSources(deps.db, session.user_id, session.sources)
   // A script from a reference reel takes several calls (A, its checks and rewrites, alongside B and C).
   const providers = deps.makeProviders(planWait(session.user_id, 600000), session.user_id)
@@ -644,7 +675,8 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
   const knowledge = { ...(await knowledgeFor(deps.db, session)), ...(stage === 'script' ? { hook: null } : {}) }
   // The 공식 사전 is the same for every student, so it travels apart from the plan's own context (see providers.json).
   const shared = stage === 'script' ? { provenFormulas: await provenFormulas(deps.db), storyTemplates: storyTemplates() } : null
-  const context = stage === 'thumbnail' ? { ...sessionContext(session, resolved, knowledge), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db) } : sessionContext(session, resolved, knowledge)
+  const read = s => { const c = sessionContext(s, resolved, knowledge); return stage === 'script' ? { ...c, research: citable(c.research) } : c }
+  const context = stage === 'thumbnail' ? { ...read(session), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db) } : read(session)
   const asking = mayAsk(session)
   // 먼저 된 안부터: a script version is shown to the waiting student as soon as it is written (checked: false, its read
   // still to come) and again when it is final. Showing never fails the stage.
@@ -659,7 +691,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
     if (asks.length) {
       // 훅ai asked anyway: the unanswered points become its own call, and it drafts once more.
       const facts = [...(session.topic?.facts || []), ...asks.map(q => `${q.key}: 훅ai 재량(묻지 않고 정함)`)]
-      raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}`, { ...sessionContext({ ...session, topic: { ...(session.topic || {}), facts } }, resolved, knowledge), ...extra }, schema, dictionary)
+      raw = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}`, { ...read({ ...session, topic: { ...(session.topic || {}), facts } }), ...extra }, schema, dictionary)
       asks = parseAsks(raw)
       if (asks.length) fail('STAGE_EMPTY', '훅ai가 초안을 내지 못했어요. 다시 시도해주세요.', 422)
     }
@@ -689,6 +721,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
       const hit = stage === 'script' ? flaggedOptions(raw, found) : null
       const review = { found: found.map(f => clean(f, 300)).slice(0, 12), versions: draftVersions(raw), rewrote: null }
       if (stage === 'script') reviews.push(review)
+      note('rewriting')
       if (hit) {
         const drafts = review.versions
         const again = await providersJson(providers, `studio-${stage}`, `${prompt}\n${NO_QUESTIONS}\n방금 쓴 초안(draft)을 점검했더니 draft.rewrite의 안에서 다음이 걸렸습니다: ${found.join(' / ')}. draft.rewrite의 안만 이 단계의 기준과 원칙 7을 처음부터 다시 적용해서, 이것들이 없는 안으로 새로 씁니다. draft.keep의 안은 점검을 통과해 그대로 쓰는 안이므로 다시 쓰지 않고, 새로 쓰는 안은 그 안들과 첫 문장 유형과 전개가 겹치지 않게 합니다. options에는 새로 쓴 안만 draft.rewrite와 같은 순서로 담습니다.${fix}`,
@@ -719,6 +752,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
   // 점검 전 초안 is kept only on the plans of the accounts that look after 훅ai's quality (지영): what the reads sent back,
   // to judge by eye whether they ask too much. Students' plans hold the finished script alone.
   const reviewed = reviews => canRecommend(session.user_id) && reviews?.length ? { review: reviews.slice(0, 4).map(r => ({ ...r, at: new Date().toISOString() })) } : {}
+  const cited = options => withSources(options, session.topic?.research?.failed ? null : session.topic?.research)
   const sentences = stage === 'script' ? referenceSentences(resolved) : null
   const optionsContent = raw => weakContent(providers, session, (Array.isArray(raw.options) ? raw.options : []).map(o => Array.isArray(o?.lines) ? o.lines : []), knowledge.fieldKnowledge)
   // The shapes of the versions to write apart; null when the plan does not hold that many (the one-call way is used).
@@ -758,6 +792,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
       if (missing.length) return [...missing, ...thin]
       // A draft with a thin segment is read as well.  The rewrite keeps the segments nothing was found in, so the reads
       // hold after it; read only after the thin segment was mended, what they found had no rewrite left to go to.
+      note('checking')
       const [changed, awkward, weak] = await Promise.all([changedSegments(providers, raw), awkwardLines(providers, raw), weakContent(providers, session, [segmentList(raw).flatMap(g => g.lines)], knowledge.fieldKnowledge, { followsReference: true })])
       const reads = [...thin, ...changed.map(m => `구간 "${m.source}" → "${m.spoken}": ${m.why}`), ...awkward.map(m => `어색한 줄 "${m.line}": ${m.why}`), ...weak]
       // A draft whose flow and content hold is not written again for running long; one being written again anyway is told.
@@ -776,12 +811,12 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
       })(),
     ])
     if (a.asks) return { questions: a.asks, placeholders: [] }
-    const lines = normalizeLines(segmentList(a.raw).flatMap(g => g.lines).map(l => ({ part: l?.part, spoken: l?.spoken, onScreen: l?.onScreen })))
+    const lines = normalizeLines(segmentList(a.raw).flatMap(g => g.lines).map(l => ({ part: l?.part, spoken: l?.spoken, onScreen: l?.onScreen, cites: l?.cites })))
     const rest = others.options.map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 2)
     // A version A too short to be a script is dropped rather than failing the other two with it.
     const options = [...(lines.length >= 2 ? [{ label: '레퍼런스 공식 그대로', why: clean(a.raw.why, 200), lines, reference: true }] : []), ...rest]
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
-    return { value: { options, chosen: 0, edited: null, ...reviewed([...(a.reviews || []), ...(others.reviews || [])]) }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...others.placeholders])].slice(0, 12) }
+    return { value: { ...cited(options), chosen: 0, edited: null, ...reviewed([...(a.reviews || []), ...(others.reviews || [])]) }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...others.placeholders])].slice(0, 12) }
   }
   // Without a reference the three versions are written apart. (A reference too short to follow sentence by sentence
   // keeps the one-call way: its first version leans on the reference inside the same draft.)
@@ -792,7 +827,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
       const apart = await writeApart(plan.versions)
       const options = apart.options.map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 3)
       if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
-      return { value: { options, chosen: 0, edited: null, ...reviewed(apart.reviews) }, placeholders: apart.placeholders.slice(0, 12) }
+      return { value: { ...cited(options), chosen: 0, edited: null, ...reviewed(apart.reviews) }, placeholders: apart.placeholders.slice(0, 12) }
     }
   }
   // The script in one call: with a reference (one too short to follow sentence by sentence) its first version follows
@@ -814,7 +849,7 @@ export async function generateStage(deps, session, stage, { onVersion = null } =
     const options = (Array.isArray(raw.options) ? raw.options : []).map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 3)
       .map((o, i) => fromReference && i === 0 ? { ...o, label: '레퍼런스 공식 그대로', reference: true } : o)
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
-    return { value: { options, chosen: 0, edited: null, ...reviewed(result.reviews) }, placeholders }
+    return { value: { ...cited(options), chosen: 0, edited: null, ...reviewed(result.reviews) }, placeholders }
   }
   if (stage === 'filming') {
     const value = normalizeFilming(raw)
@@ -925,6 +960,9 @@ export async function cancelStage(deps, session) {
 // 먼저 된 안부터: the script versions written so far in a running stage job, for the screen that polls the session.
 // Kept here and not on the session row: a cancelled or failed job then leaves the plan exactly as it was.
 const previews = new Map()
+// What the running stage job is doing now: research (looking the topic up on the web), writing, checking, rewriting.
+const activities = new Map()
+export const stageActivity = (sessionId, stage) => { const a = activities.get(sessionId); return a && a.stage === stage ? a.doing : null }
 export const stagePreview = (sessionId, stage) => {
   const p = previews.get(sessionId)
   return p && p.stage === stage && p.total ? { total: p.total, versions: Array.from({ length: p.total }, (_, i) => p.versions[i] || null) } : null
@@ -936,9 +974,10 @@ export function runStageJob(deps, sessionId, stage) {
     const db = deps.db
     const preview = { stage, total: 0, versions: [] }
     previews.delete(sessionId)
+    activities.delete(sessionId)
     try {
       const session = await query(db.from('studio_sessions').select('*').eq('id', sessionId).single())
-      const { value, placeholders, questions: asks } = await generateStage(deps, session, stage, { onVersion: v => {
+      const { value, placeholders, questions: asks } = await generateStage(deps, session, stage, { onActivity: doing => activities.set(sessionId, { stage, doing }), onVersion: v => {
         preview.total = v.total; preview.versions[v.index] = { label: v.label, lines: v.lines, checked: v.checked }; previews.set(sessionId, preview) } })
       if (asks) {
         // 훅ai needs facts first: park the stage, ask the first question in chat, wait for answers.
@@ -952,6 +991,7 @@ export function runStageJob(deps, sessionId, stage) {
     } catch (error) {
       await query(stillRunning(db.from('studio_sessions').update({ job_status: 'failed', job_error: message(error), updated_at: new Date().toISOString() }).eq('id', sessionId), stage)).catch(() => {})
     } finally {
+      if (activities.get(sessionId)?.stage === stage) activities.delete(sessionId)
       // Kept a moment longer: a poll that read the row just before the job's last write would otherwise show the
       // waiting screen without the versions for one beat, before the finished script. (Only a running row is shown it.)
       const drop = () => { if (previews.get(sessionId) === preview) previews.delete(sessionId) }

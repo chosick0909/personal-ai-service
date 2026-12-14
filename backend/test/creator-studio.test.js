@@ -1103,3 +1103,43 @@ test('version A reads the flow the reel’s analysis already holds: lines only, 
   assert.deepEqual(value.options[0].lines.map(l => l.spoken), written)
   assert.equal(value.options[0].reference, true)
 })
+
+test('a shop of the speaker\'s own that was given no name is not searched by a guessed name: the search looks at the viewer\'s side', async () => {
+  const { researchTopic, kindPrompt, UNNAMED_NOTE } = await import('../src/creator-tools/studio/research.js')
+  assert.match(kindPrompt, /자기 것을 가리키는 말[^.]*은 이름이 아니고, 이름을 짐작해 채우지 않습니다/)
+  const searches = [], abouts = []
+  const client = () => ({ responses: { create: async ({ input }) => { searches.push(input)
+    return { output_text: JSON.stringify({ findings: [{ text: '처음 가는 카페에서는 뭘 시킬지 몰라 대표 메뉴만 시킨다는 글이 많다', source: 'https://cafe.example.com/1', official: false }] }), output: [] } } } })
+  const providers = named => ({ call: (_p, _op, fn) => fn(), json: async (op, _i, input) => op === 'studio-research-kind' ? (abouts.push(input), { kind: 'picks', subject: '동네 카페 첫 방문 주문 순서', named, searchName: named ? '우리카페' : '' })
+    : { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [] } })
+  const session = { id: 's50', brief: '카페 홍보요', topic: { title: '우리 카페 첫 방문 가이드', answers: [{ q: '어떤 카페인가요?', a: '몰라요 그냥 동네 카페에요' }], facts: [] } }
+  const research = await researchTopic(providers(false), session, { client, readPage: async () => '' })
+  assert.deepEqual(abouts[0].said, ['몰라요 그냥 동네 카페에요'], 'the reader of the topic sees what the student said in chat, not the title alone')
+  assert.equal(searches.length, 1, 'one search, on the viewer\'s side')
+  assert.match(searches[0], /이름을 짐작해 특정 가게·제품·서비스를 찾지 않고/)
+  assert.doesNotMatch(searches[0], /조사 대상: 우리카페/)
+  assert.equal(research.unnamed, true)
+  assert.deepEqual(research.facts, ['(경험담·커뮤니티 글) 처음 가는 카페에서는 뭘 시킬지 몰라 대표 메뉴만 시킨다는 글이 많다'])
+  assert.deepEqual(research.factSources, ['https://cafe.example.com/1'], 'each fact keeps the page it was read on')
+  assert.match(UNNAMED_NOTE, /지어내지 않고, 수강생에게 묻거나 빈칸으로 남깁니다/)
+  searches.length = 0
+  const named = await researchTopic(providers(true), session, { client, readPage: async () => '' })
+  assert.equal(searches.length, 2, 'a shop the student named is looked up as before')
+  assert.match(searches[0], /조사 대상: 우리카페/)
+  assert.equal(named.unnamed, undefined)
+})
+
+test('출처 보기: a script line keeps the research items it was written from, and the script keeps their text and page', async () => {
+  const { withSources, citable, CITE_REF } = await import('../src/creator-tools/studio/engine.js')
+  const research = { facts: ['공복 유산소가 지방을 더 태운다는 근거는 약하다', '(경험담·커뮤니티 글) 식단을 줄이면 2주 차에 가장 많이 포기한다'], factSources: ['https://health.example.com/a', ''], reviews: ['기록 앱을 쓰니 석 달을 버텼다는 후기'], reviewSources: ['http://old.example.com/r'] }
+  assert.deepEqual(citable(research).facts.map(f => f.ref), ['사실1', '사실2'])
+  assert.equal(citable(research).reviews[0].ref, '후기1')
+  assert.equal(citable(null), null)
+  assert.ok(CITE_REF.test('후기12') && !CITE_REF.test('사실0') && !CITE_REF.test('출처1'))
+  const options = [{ label: 'A', lines: [{ part: 'hook', spoken: '공복에 뛰면 더 빠진다는 말, 근거가 약합니다', cites: ['사실1', '사실9'] }, { part: 'body', spoken: '제 얘기부터 할게요' }, { part: 'body', spoken: '2주 차에 제일 많이 그만둡니다', cites: ['사실2', '후기1'] }, { part: 'cta', spoken: '저장해 두세요', cites: ['사실9'] }] }]
+  const out = withSources(options, research)
+  assert.deepEqual(out.options[0].lines.map(l => l.cites || null), [['사실1'], null, ['사실2', '후기1'], null], 'a ref the research does not hold leaves its line unmarked')
+  assert.deepEqual(out.sources, [{ ref: '사실1', text: research.facts[0], url: 'https://health.example.com/a' }, { ref: '사실2', text: research.facts[1], url: '' }, { ref: '후기1', text: research.reviews[0], url: '' }], 'only an https page is kept as a link')
+  assert.equal(withSources(options, null).sources, undefined)
+  assert.ok(withSources(options, null).options[0].lines.every(l => !l.cites))
+})

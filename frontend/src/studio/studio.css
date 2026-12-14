@@ -138,6 +138,17 @@
 .st-options-scripts { grid-template-columns:repeat(3, minmax(0,1fr)); align-items:stretch; }
 .st-option-lines { margin:4px 0 0; padding:0; list-style:none; display:grid; gap:8px; }
 .st-option-lines li { font-size:15px; line-height:1.55; color:var(--st-text); }
+/* 출처 보기: a line written from 훅ai's web research */
+.st-option-lines li.is-cited span, .st-line textarea.is-cited { text-decoration:underline; text-decoration-color:var(--st-accent); text-decoration-thickness:1.5px; text-underline-offset:5px; }
+.st-cite-star { margin-left:3px; color:var(--st-accent-text); font-weight:800; }
+.st-line-cell { position:relative; }
+/* The star sits in the gap beside the sentence, so a marked line wraps exactly like an unmarked one. */
+.st-line-cell .st-cite-star { position:absolute; top:6px; right:-9px; margin:0; font-size:17px; line-height:1; }
+.st-sources { display:grid; gap:10px; }
+.st-sources-list { margin:0; padding:0; list-style:none; display:grid; gap:10px; }
+.st-sources-list li { display:grid; gap:6px; padding:12px 14px; border:1px solid var(--st-line); border-radius:12px; background:var(--st-panel); font-size:15px; line-height:1.55; }
+.st-source { display:grid; gap:2px; padding-left:12px; border-left:2px solid var(--st-accent); color:var(--st-muted); }
+.st-source a { color:var(--st-accent-text); font-weight:600; text-decoration:underline; overflow-wrap:anywhere; }
 /* Scripts are not all hook/body/close; lines are shown as plain sentences. */
 
 /* chosen source with a small cover */
@@ -248,7 +259,8 @@
 .st-line.is-dragging { border-color:var(--st-accent); box-shadow:0 14px 34px rgba(108,76,241,.22); background:var(--st-panel); }
 .st-lines:has(.is-dragging) { user-select:none; -webkit-user-select:none; }
 .st-line-part-cta { color:var(--st-success); }
-.st-line textarea { width:100%; min-height:44px; padding:8px 10px; border:1px solid transparent; border-radius:8px; background:transparent; font-size:17px; line-height:1.55; resize:none; }
+/* The box grows with its sentence: rows counted from the letters alone hid a sentence's second line on a narrow editor. */
+.st-line textarea { width:100%; min-height:44px; padding:8px 10px; border:1px solid transparent; border-radius:8px; background:transparent; font-size:17px; line-height:1.55; resize:none; field-sizing:content; }
 .st-line textarea:hover { border-color:var(--st-line); }
 .st-line textarea:focus { outline:none; border-color:var(--st-accent); background:var(--st-panel); }
 .st-line input { width:100%; margin-top:4px; padding:4px 10px; border:1px solid transparent; border-radius:8px; background:transparent; font-size:14px; color:var(--st-muted); }
@@ -444,6 +456,7 @@
 .st-gauge { height:12px; border-radius:999px; background:var(--st-bg); overflow:hidden; }
 .st-gauge i { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg, var(--st-accent), #9B86FF); transition:width .8s ease; }
 .st-loader-stage { display:flex; justify-content:space-between; font-size:14px; color:var(--st-muted); }
+.st-loader-reason { padding:10px 12px; border-radius:10px; background:var(--st-accent-soft, rgba(127,127,127,.1)); font-size:15px; line-height:1.5; color:var(--st-text); }
 .st-loader-msg { min-height:28px; font-size:17px; font-weight:600; }
 .st-loader-msg .st-cursor { display:inline-block; width:2px; height:1.1em; margin-left:2px; background:var(--st-accent); vertical-align:-2px; animation:st-blink 1s infinite; }
 .st-quiz { display:grid; gap:8px; }
