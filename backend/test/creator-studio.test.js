@@ -434,6 +434,7 @@ test('a thumbnail draft that quotes words the student never wrote is rewritten f
   assert.equal(value.options[0].text, '고친 안')
   assert.deepEqual(ungroundedQuotes(session, ['쿠팡 냉동만두 세일즈', '냉동 만두', '냉동만두 세일', '세일 기간']), ['냉동만두 세일', '세일 기간'], 'spacing is ignored; a quote that stops mid-word or comes from 훅ai\'s own facts is not the student\'s words')
   assert.deepEqual(ungroundedQuotes({ brief: '냉동만두를 팔아요' }, ['냉동만두']), [], 'a particle after the quote is fine')
+  assert.deepEqual(ungroundedQuotes({ brief: '추천', topic: { research: { facts: ['수납함은 3,000원이다.'], reviews: ['핸드워시는 "다 쓰면 바로 다시 사게" 된다고 했다.'] } } }, ['다 쓰면 바로 다시 사게', '3,000원', '반값']), ['반값'], 'what the research found, reviews included, is a source a cover may quote')
 })
 
 test('a chat revision is written before it is described, and one that misses a student\'s condition is rewritten once', async () => {
@@ -502,12 +503,13 @@ test('a finding restated past what its page says is put back to the page\'s own 
   const client = () => ({ responses: { create: async ({ input }) => (asked.push(input), { output_text: JSON.stringify({ findings: /흔히 잘못 알고/.test(input.split('\n')[1]) ? reviews : facts }), output: [] }) } })
   const summaries = []
   const providers = { call: (_p, _op, fn) => fn(), json: async (op, _i, input) => op === 'studio-research-kind' ? { kind: 'information', subject: '연말정산', named: true, searchName: '연말정산' }
-    : (summaries.push(input), { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [], misread: [
+    : (summaries.push(input), summaries.length === 1 ? Promise.reject(Object.assign(new Error('busy'), { status: 529 })) : { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [], misread: [
       { part: 'facts', n: 0, text: '소득기준 초과 부양가족 명단은 1~10월(근로소득은 상반기) 소득을 기준으로 제공된다' },
       { part: 'facts', n: 2, text: '원문 문장이 없는 항목은 고치지 않는다' },
       { part: 'reviews', n: 0, text: '' }] }) }
   const research = await researchTopic(providers, { id: 's31', brief: '연말정산', topic: { title: '연말정산', facts: [] } }, { client, readPage: async () => '' })
   assert.match(asked[0], /"quote":"그 내용이 적힌 원문의 문장을 고치지 않고 그대로"/, 'the searcher gives the page\'s own sentence with each finding')
+  assert.equal(summaries.length, 2, 'a summary call that fails once is asked again, so the findings are not let through unread')
   assert.equal(summaries[0].facts[0].quote, facts[0].quote, 'the reader sees each fact beside its sentence')
   assert.deepEqual(summaries[0].reviews[1], { n: 1, text: reviews[1].text, quote: reviews[1].quote })
   assert.deepEqual(research.facts, ['소득기준 초과 부양가족 명단은 1~10월(근로소득은 상반기) 소득을 기준으로 제공된다', facts[1].text, facts[2].text], 'the restated fact says what its sentence says; a fact with no sentence is left as found')

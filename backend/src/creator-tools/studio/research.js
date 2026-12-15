@@ -117,7 +117,10 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   })).then(response => ({ part, items: findings(parseModelJson(response?.output_text || '')), cites: citations(response) })).catch(() => ({ part, items: [], cites: [] }))))
   const found = results.filter(r => r.part === 'facts').flatMap(r => r.items).slice(0, 10)
   const reviewItems = results.filter(r => r.part === 'reviews').flatMap(r => r.items).slice(0, 8)
-  const summary = await providers.json('studio-research-summary', synthesisPrompt, { topic: about.topic, brief: brief.slice(0, 600), ...(corrections.length ? { corrections } : {}), subject: plan?.subject, facts: found.map((f, n) => ({ n, ...f })), reviews: reviewItems.map((r, n) => ({ n, text: r.text, quote: r.quote })) }, [], synthesisSchema).catch(() => null)
+  // The reader of the summary is also the one who checks each finding against its page's sentence, so one failed
+  // call (the provider refusing for a moment) is asked again rather than letting the findings through unread.
+  const read = () => providers.json('studio-research-summary', synthesisPrompt, { topic: about.topic, brief: brief.slice(0, 600), ...(corrections.length ? { corrections } : {}), subject: plan?.subject, facts: found.map((f, n) => ({ n, ...f })), reviews: reviewItems.map((r, n) => ({ n, text: r.text, quote: r.quote })) }, [], synthesisSchema)
+  const summary = await read().catch(() => read()).catch(() => null)
   // What the reader found restated past its page's own sentence is put back to what the sentence says, or left out.
   const mended = (items, part) => items.map((f, n) => { const fix = f.quote && Array.isArray(summary?.misread) ? summary.misread.find(m => m?.part === part && m?.n === n) : null; return fix ? { ...f, text: clean(fix.text, 300) } : f })
   const facts = mended(found, 'facts'), reviews = mended(reviewItems, 'reviews').filter(r => r.text)
