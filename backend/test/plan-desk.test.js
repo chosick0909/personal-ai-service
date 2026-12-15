@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { macPlanEnabled } from '../src/creator-tools/studio/access.js'
+import { macPlanEnabled, macPlanListed } from '../src/creator-tools/studio/access.js'
 import { shapeError, effortFor, macSystem, planProviders, planWait, plannersOnline } from '../src/creator-tools/studio/plan-desk.js'
 import { PLAN_GUIDE } from '../src/creator-tools/studio/plan-desk-guide.js'
 import { fakeDb, fakeRedis, deskApp } from './fixtures/desk-fakes.mjs'
@@ -11,7 +11,11 @@ const SCHEMA = { type: 'object', additionalProperties: false, required: ['messag
 test('기획 on the Mac is open to 지영 alone until others are listed, and never to everyone by one word', () => {
   assert.equal(macPlanEnabled(JI, {}), true)
   assert.equal(macPlanEnabled('someone-else', {}), false)
-  assert.equal(macPlanEnabled('someone-else', { CREATOR_MAC_PLAN_IDS: 'all' }), false)
+  assert.equal(macPlanEnabled('someone-else', { CREATOR_MAC_PLAN_IDS: 'all' }), true, 'all sends every account there')
+  assert.equal(macPlanEnabled('', { CREATOR_MAC_PLAN_IDS: 'all' }), false)
+  assert.equal(macPlanListed('someone-else', { CREATOR_MAC_PLAN_IDS: 'all' }), false, 'the Mac/API pill is not shown to everyone')
+  assert.equal(macPlanListed('someone-else', { CREATOR_MAC_PLAN_IDS: 'someone-else' }), true)
+  assert.equal(macPlanListed(JI, { CREATOR_MAC_PLAN_IDS: 'all' }), true)
   assert.equal(macPlanEnabled('someone-else', { CREATOR_MAC_EDIT_IDS: 'someone-else' }), false, 'the Mac edit list is a different list')
   assert.equal(macPlanEnabled('someone-else', { CREATOR_MAC_PLAN_IDS: 'x, someone-else' }), true)
   assert.equal(macPlanEnabled('', {}), false)

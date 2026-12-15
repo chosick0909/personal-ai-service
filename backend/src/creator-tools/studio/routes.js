@@ -11,7 +11,7 @@ import { fail, stableHash, uuid } from '../domain.js'
 import { database, query, ownedMedia } from '../store.js'
 import { redisConnection } from '../queue.js'
 import { createProviders } from '../providers.js'
-import { studio2Enabled, canRecommend, carouselMakerEnabled, macPlanEnabled } from './access.js'
+import { studio2Enabled, canRecommend, carouselMakerEnabled, macPlanListed } from './access.js'
 import { reelScopeFor } from '../access.js'
 import { STAGE_OPENERS, HOOKAI_SYSTEM } from './persona.js'
 import { planContextFor } from './plan-context.js'
@@ -132,7 +132,7 @@ export function registerStudioRoutes(router) {
   // 기획 on the Mac, for the accounts it is tried on: is a Mac taking plans now, and over the last day how many of
   // 훅ai's planning calls a Mac wrote and how many went on to the API after a Mac could not.
   router.get('/creator-tools/studio/plan-desk', asyncHandler(async (req, res) => {
-    if (!macPlanEnabled(req.auth.userId)) fail('FEATURE_DISABLED', '아직 공개되지 않은 기능입니다.', 404)
+    if (!macPlanListed(req.auth.userId)) fail('FEATURE_DISABLED', '아직 공개되지 않은 기능입니다.', 404)
     const d = deps(), since = new Date(Date.now() - 86400000).toISOString()
     const counted = success => d.db.from('creator_provider_events').select('id', { count: 'exact', head: true }).eq('provider', 'mac').eq('success', success).gte('created_at', since).then(r => r.count || 0, () => 0)
     res.set('Cache-Control', 'private, no-store').json({ online: await plannersOnline(d.redis), written: await counted(true), passed: await counted(false) })

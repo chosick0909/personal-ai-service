@@ -38,9 +38,16 @@ export function editFramesEnabled(userId, env = process.env) {
 }
 
 // 기획 on the Mac (plan-desk.js: what 훅ai writes while planning is written by Claude Code on a Mac, not by an API
-// call) is tried on 지영's account first, then the accounts listed in CREATOR_MAC_PLAN_IDS.  It is not opened to
-// everyone by a word here: a subscription's Claude writing for other people's requests is a question to settle first.
+// call) is tried on 지영's account first, then the accounts listed in CREATOR_MAC_PLAN_IDS; 'all' sends every
+// account's plans there (지영 decided 2026-12-15: the accounts are hers).  A plan a Mac cannot write goes to the API.
 export function macPlanEnabled(userId, env = process.env) {
+  if (String(env.CREATOR_MAC_PLAN_IDS || '').trim() === 'all') return Boolean(userId)
+  return macPlanListed(userId, env)
+}
+
+// Whether a Mac or the API is writing now is shown only to the accounts named (지영's and the list), not to everyone
+// 'all' sends there.
+export function macPlanListed(userId, env = process.env) {
   const listed = String(env.CREATOR_MAC_PLAN_IDS || '').split(',').map(id => id.trim()).filter(Boolean)
   return Boolean(userId) && [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
 }

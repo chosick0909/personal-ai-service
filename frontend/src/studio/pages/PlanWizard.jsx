@@ -630,7 +630,7 @@ export default function PlanWizard({ sessionId }) {
               {sameKind.map(s => <a role="menuitem" key={s.id} href={carousel ? `/studio?p=carousel&id=${s.id}` : `/studio?p=plan&session=${s.id}`} target="_blank" rel="noreferrer">{s.title || (carousel ? '제목 없는 캐러셀' : '제목 없는 기획안')}{s.jobStatus === 'running' ? <em> · 만드는 중</em> : null}</a>)}
             </div>
           </details>
-          {features?.macPlan && <PlanDeskNote />}
+          {features?.planDesk && <PlanDeskNote />}
         </div>
         {hasTopic && !topicStale && <strong className="st-muted st-wizard-title" style={{ fontSize: 15 }}>{session.topic.title}</strong>}
         <button type="button" className="st-btn st-btn-ghost st-chat-toggle" onClick={() => setChatOpen(o => !o)}><MessageSquareText size={18} />훅ai</button>
