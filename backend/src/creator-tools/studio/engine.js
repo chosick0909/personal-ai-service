@@ -341,7 +341,7 @@ const scriptLine = obj({ part: { type: 'string', enum: PARTS }, spoken: str, onS
 // Version A from a reference reel: one beat per reference sentence, in order.
 const referenceVersionSchema = obj({ questions, check, segments: arr(obj({ sources: arr(str), job: str, lines: arr(scriptLine) })), why: str, placeholders: arr(str) })
 // Version A on a flow already read (referenceFlow): the lines only, segment by segment.
-const referenceFlowSchema = obj({ questions, check, withheld: obj({ reference: str, here: str, until: str }), segments: arr(obj({ lines: arr(scriptLine) })), why: str, placeholders: arr(str) })
+const referenceFlowSchema = obj({ questions, check, segments: arr(obj({ lines: arr(scriptLine) })), why: str, placeholders: arr(str) })
 // One version written apart: nothing reads a check of it (it is written once), and it does not ask.
 const oneVersionSchema = obj({ options: arr(obj({ label: str, why: str, lines: arr(scriptLine) })), placeholders: arr(str) })
 const stageSchemas = {
@@ -384,14 +384,12 @@ export const NO_QUESTIONS = `이번에는 질문하지 않습니다(questions는
 // order of its segments.  A reference that opens on "내가 이걸 몰라서 7년을 손해본 건데" never says what 이것 is (the answer
 // is in its caption); version A kept the opening and then named it in the middle of the script, which is where the
 // reference's pull ends.  The writer's other rules all ask for the concrete thing, so this one says which comes first.
-const WITHHELD = '레퍼런스가 시청자에게 무엇을 언제 알려 주고 무엇을 알려 주지 않는지도 흐름입니다. 원문이 어떤 것을 정체를 말하지 않고 가리키는 말로만 부르며 시청자가 궁금한 채로 두었으면, 그것을 원문이 어디에서 밝히는지(영상의 어느 구간인지, 아니면 영상 안에서는 끝까지 밝히지 않고 캡션·댓글 같은 영상 밖으로 넘기는지)를 먼저 찾습니다. 이 안에서도 그것은 같은 자리까지 밝히지 않고, 원문이 밝힌 자리에서 같은 방식으로 밝히거나 넘깁니다. 원문이 그것을 가리키기만 하면서도 영상 안에서 드러낸 만큼(달라진 결과, 무엇과 상관없었는지 같은 방향)은 이 안도 같은 구간에서 같은 만큼 드러냅니다: 원문보다 더 감추지도, 더 밝히지도 않습니다. 시청자가 답을 알고 싶어 끝까지 보게 만드는 힘이 이 순서에서 나오므로, 내용을 구체적으로 쓰라는 기준보다 이 순서가 먼저입니다. 밝히지 않는 동안에도 각 구간이 원문에서 하던 일(겪은 일, 달라진 결과, 근거 대기)은 그것의 정체를 드러내지 않는 이번 소재의 구체적인 사실로 해냅니다.'
 
 // Version A, written on its own from the reference reel's script: its flow kept segment by segment, its sentences
 // written anew in the student's own speech (a sentence-for-sentence transplant read as someone else's words).
 const REFERENCE_VERSION = `${ASK_RULE}\n'대본' 단계의 1안, '레퍼런스 공식 그대로'를 씁니다. 레퍼런스의 성공 공식은 흐름입니다: 구간의 순서, 각 구간이 시청자에게 하는 일과 그 일을 하는 말의 장치(무엇을 먼저 말하고, 무엇을 묻고, 무엇을 예고하고, 무엇과 대조하고, 어떻게 다음 구간으로 넘기는지), 각 구간이 영상에서 차지하는 비중, 전체 길이와 리듬. 이 흐름은 그대로 지키고, 문장은 수강생이 자기 이야기를 처음 말할 때 쓸 말로 새로 씁니다(원칙 5·6).
 - referenceSentences.hook이 있으면 그것이 첫 문장 구간이고, referenceSentences.body가 그 뒤 구간입니다. hook이 비어 있으면 body가 처음부터 끝까지의 기준입니다. 원문의 줄은 음성 전사 구간이라 한 문장이 두 줄에 걸칠 수 있습니다.
 - segments: 레퍼런스 원문을 처음부터 끝까지 읽고, 시청자에게 같은 일을 하는 이어진 문장끼리 한 구간으로 묶어 순서대로 씁니다. sources는 그 구간의 원문 줄을 한 글자도 바꾸지 않고 순서대로 옮긴 것이고, 원문의 모든 줄은 정확히 한 구간에 들어갑니다. job은 그 구간이 시청자에게 하는 일과 쓰는 장치(레퍼런스의 소재 단어 없이). lines는 그 구간의 일을 같은 장치로, 이번 소재와 수강생의 사실로 해내는 대본 줄입니다(part는 hook/body/cta, spoken은 말할 문장, onScreen은 그 줄의 자막이며 필요 없으면 "").
-- ${WITHHELD} 구간마다 job에 그 구간에서 시청자가 새로 알게 되는 것과 아직 모르는 채로 남는 것도 적습니다.
 - lines의 줄 수와 문장 길이는 원문 문장에 맞추지 않습니다. 수강생의 이야기가 자연스럽게 흐르도록 원문 여러 문장의 일을 한 줄로 합치거나 한 문장의 일을 두 줄로 나눕니다. 구간의 분량은 원문과 비슷하게 두고, 전체 분량도 레퍼런스 원문과 비슷하게 맞춥니다: referenceLength.characters는 원문 전체에서 공백과 문장부호를 뺀 글자 수이고, 다 쓴 뒤 lines의 spoken을 같은 방법으로 세어 이 수와 비슷한지 확인합니다.
 - 흐름은 레퍼런스에서 오고, 그 흐름을 채우는 내용은 이번 소재에서 옵니다. ${CONTENT_PRINCIPLE}
 - 원문의 표현·비유·말버릇·단어를 이번 소재에 끼워 넣지 않습니다. 원문의 한 문장이 원문 화자의 사연에만 있는 구체적인 내용으로 일을 했다면, 이번 화자의 사실로 그 구간의 일을 해낼 다른 내용을 찾습니다. 문장의 생김새를 옮기는 것은 공식을 따르는 것이 아닙니다.
@@ -413,10 +411,7 @@ const REFERENCE_FLOW_VERSION = (() => {
   lines.splice(at, 2,
     '- referenceFlow는 레퍼런스 분석에서 이미 풀어 둔 흐름입니다. segments는 원문을 순서대로 나눈 구간이고, 구간마다 sources(그 구간의 원문 줄)와 job(분석이 적어 둔 그 구간의 역할)이 있습니다. 구간을 다시 나누거나 풀이하지 않고 이 구간과 순서를 그대로 따릅니다.',
     '- segments: referenceFlow.segments와 같은 수, 같은 순서로 구간마다 lines만 씁니다. lines는 그 구간의 원문(sources)이 시청자에게 하던 일을 같은 장치로, 이번 소재와 수강생의 사실로 해내는 대본 줄입니다(part는 hook/body/cta, spoken은 말할 문장, onScreen은 그 줄의 자막이며 필요 없으면 "").')
-  const kept = ' 구간마다 job에 그 구간에서 시청자가 새로 알게 되는 것과 아직 모르는 채로 남는 것도 적습니다.'
-  if (!lines.join('\n').includes(kept)) throw new Error('the reference guide changed: REFERENCE_FLOW_VERSION replaces its sentence on what each segment leaves untold')
-  // Each segment's note on what the viewer still does not know went with the job; the flow version says it once.
-  return lines.join('\n').replace(kept, `\n- withheld: 구간을 쓰기 전에 이 안 전체에 대해 한 번 정해 적고, 모든 구간이 이것을 따릅니다. reference에는 원문이 정체를 말하지 않고 가리키기만 한 것에 대해 둘을 나누어 적습니다: 원문이 영상 안에서 어느 구간에서 어디까지 드러내는지와, 끝까지 말하지 않고 남기는 것이 무엇이며 어디로 넘기는지. here에는 이번 소재에서 그 둘에 놓이는 것을 나누어 적습니다: 원문이 드러낸 만큼에 해당해 같은 구간에서 말할 것과, 원문이 남긴 것에 해당해 이 영상도 말하지 않을 것. until에는 말하지 않을 것을 원문과 같은 자리에서 밝히거나 넘기는 자리를 적습니다. 원문에 그런 것이 없으면 셋 다 "없음"입니다.\n- 원문이 드러낸 만큼은 같은 구간에서 같은 만큼 말하고, 그보다 더 말하지 않습니다. 말하지 않기로 한 것은 until 전의 어느 줄에서도 시청자가 스스로 말할 수 있게 되지 않습니다: 그 이름만이 아니라 그것을 풀어 쓴 설명, 따라 할 기준이나 방법, 같은 내용을 말하는 남의 조언·통계·research 사실도 그것을 밝히는 말입니다.`)
+  return lines.join('\n')
 })()
 // B and C: other ways to tell the same topic than the reference's.
 // Versions written apart, at the same time.  One call wrote the versions one after another (three took 100 to 160
@@ -484,7 +479,7 @@ why는 이 제목을 왜 누르게 되는지 시청자 입장에서 한 줄.`,
   // The first line and the script are written together: a reference's success is its opening and flow as one whole,
   // and A is that whole kept, while B and C are other ways to tell the same topic.
   script: `${ASK_RULE}\n'대본' 단계입니다. 첫 문장부터 마무리까지 전체 대본 3안을 만듭니다. 각 안은 그 안의 첫 문장(part hook, 영상 첫 3~5초에 말하는 1~3줄)으로 시작하고, 첫 문장은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다.
-- 레퍼런스(sources.hook 또는 sources.structure)가 있으면 1안은 레퍼런스의 성공 공식을 가장 그대로 따른 안이고, label은 "레퍼런스 공식 그대로"입니다. 레퍼런스 원문을 읽어 시청자에게 같은 일을 하는 문장끼리 구간으로 묶고, 구간의 순서·각 구간이 하는 일과 말의 장치·구간별 분량을 그대로 둔 채, 문장은 이번 소재와 수강생의 말로 새로 씁니다(원문의 문장 수나 표현을 맞추지 않음, 원칙 5). ${WITHHELD} 첫 문장 구간은 sources.hook이 처음 하는 말(original.opening)의 장치와 짜임을, 그 뒤 구간은 sources.structure의 원문(script)과 구간(steps)을 따릅니다(한쪽만 있으면 그 레퍼런스가 처음부터 끝까지의 기준). 썸네일 제목(visualHook)은 첫 문장이 아니므로 첫 문장에 옮기지 않습니다. 1안에서 레퍼런스의 장치가 아래 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. sources.structure.delivery가 있으면(말 없이 장면으로 보여 주는 레퍼런스) 1안은 그 방식대로 한 줄이 한 장면을 맡게 하고, spoken은 그 장면 위에 띄우거나 짧게 덧붙일 한 문장으로 쓰며 자세한 설명은 캡션으로 넘깁니다.
+- 레퍼런스(sources.hook 또는 sources.structure)가 있으면 1안은 레퍼런스의 성공 공식을 가장 그대로 따른 안이고, label은 "레퍼런스 공식 그대로"입니다. 레퍼런스 원문을 읽어 시청자에게 같은 일을 하는 문장끼리 구간으로 묶고, 구간의 순서·각 구간이 하는 일과 말의 장치·구간별 분량을 그대로 둔 채, 문장은 이번 소재와 수강생의 말로 새로 씁니다(원문의 문장 수나 표현을 맞추지 않음, 원칙 5). 첫 문장 구간은 sources.hook이 처음 하는 말(original.opening)의 장치와 짜임을, 그 뒤 구간은 sources.structure의 원문(script)과 구간(steps)을 따릅니다(한쪽만 있으면 그 레퍼런스가 처음부터 끝까지의 기준). 썸네일 제목(visualHook)은 첫 문장이 아니므로 첫 문장에 옮기지 않습니다. 1안에서 레퍼런스의 장치가 아래 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. sources.structure.delivery가 있으면(말 없이 장면으로 보여 주는 레퍼런스) 1안은 그 방식대로 한 줄이 한 장면을 맡게 하고, spoken은 그 장면 위에 띄우거나 짧게 덧붙일 한 문장으로 쓰며 자세한 설명은 캡션으로 넘깁니다.
 - 레퍼런스의 짜임 중 어떤 자리가 수강생만 줄 수 있는 재료(다룰 사례, 결과 수치, 화자의 경험·경력 등)를 요구하는데 brief·topic.facts·answers·attachments에 없으면, 그 재료는 1안이 성립하는 데 꼭 필요한 사실이므로 질문할 수 있을 때 가장 먼저 묻습니다(다른 세부보다 이 재료가 먼저). 묻지 않을 때도 그 자리를 빼거나 다른 일로 바꾸지 않습니다. research의 공개 사실로 그 자리의 일을 해낼 수 있으면 채우고, 없으면 수강생이 채울 [대괄호] 빈칸으로 남기고 그 빈칸을 placeholders에 적습니다. 지어낸 사실보다 빈칸이 낫습니다.
 - 2·3안은 같은 소재를 1안과 다른 첫 문장 유형과 다른 전개로 씁니다. provenFormulas와 storyTemplates에서 이번 소재·약속에 맞는 서로 다른 공식을 골라 안마다 하나씩 적용합니다. 레퍼런스가 없으면 3안 모두 이렇게 서로 다른 공식을 하나씩 적용합니다.
 첫 문장의 기준(1안은 레퍼런스가 우선):
@@ -581,7 +576,7 @@ const segmentCheckSchema = obj({ changed: arr(obj({ source: str, spoken: str, wh
 async function changedSegments(providers, raw) {
   const pairs = segmentList(raw).filter(g => g.sources.length && g.lines.length).map(g => ({ source: clean(g.sources.join(' '), 600), spoken: clean(g.lines.map(l => l.spoken).join(' '), 800) }))
   if (!pairs.length) return []
-  const result = await providers.json('studio-script-check', `레퍼런스 대본의 한 구간(source)과, 그 구간을 다른 소재로 다시 쓴 구간(spoken)의 짝을 하나씩 대조합니다. 소재·단어·사실·문장 수·문장 길이가 다른 것은 당연하고 판정 기준이 아닙니다. spoken이 source가 시청자에게 하던 일(결과를 먼저 말하기, 습관을 찌르는 질문, 개수 예고, 하나씩 짚기, 항목 하나를 소개하고 이유를 대기, 앞 내용을 반전으로 잇기, 결과로 맺기, 행동 요청 같은 구간의 역할)을 같은 장치로 하는지만 봅니다. 그 일을 무엇으로 하는지(근거의 종류, 행동의 수단, 다루는 대상·사례·수치)는 소재라서 달라도 같은 일입니다. 시청자에게 무엇을 알려 주고 무엇을 아직 알려 주지 않는지는 장치입니다: source가 정체를 말하지 않고 가리키기만 한 것을 spoken이 그 구간에서 밝혔거나, source가 밝힌 것을 spoken이 감췄으면 장치가 바뀐 것입니다. 가리키기만 한 것에 대해서도 source가 그 구간에서 드러낸 만큼(달라진 결과, 무엇과 상관없었는지 같은 방향)을 spoken이 같은 만큼 드러내는 것은 같은 장치이고, source가 말하지 않은 것(구체적인 방법·기준·이름)을 spoken이 말했을 때가 밝힌 것입니다. 역할이 바뀌었거나, 역할을 하지 않고 일반적인 설명·조언으로 바뀐 짝만 changed에 source와 spoken을 그대로 옮겨 적고 why에 무엇이 달라졌는지 한 줄로 씁니다. 같은 일을 하면 적지 않습니다.`,
+  const result = await providers.json('studio-script-check', `레퍼런스 대본의 한 구간(source)과, 그 구간을 다른 소재로 다시 쓴 구간(spoken)의 짝을 하나씩 대조합니다. 소재·단어·사실·문장 수·문장 길이가 다른 것은 당연하고 판정 기준이 아닙니다. spoken이 source가 시청자에게 하던 일(결과를 먼저 말하기, 습관을 찌르는 질문, 개수 예고, 하나씩 짚기, 항목 하나를 소개하고 이유를 대기, 앞 내용을 반전으로 잇기, 결과로 맺기, 행동 요청 같은 구간의 역할)을 같은 장치로 하는지만 봅니다. 그 일을 무엇으로 하는지(근거의 종류, 행동의 수단, 다루는 대상·사례·수치)는 소재라서 달라도 같은 일입니다. 역할이 바뀌었거나, 역할을 하지 않고 일반적인 설명·조언으로 바뀐 짝만 changed에 source와 spoken을 그대로 옮겨 적고 why에 무엇이 달라졌는지 한 줄로 씁니다. 같은 일을 하면 적지 않습니다.`,
     { pairs }, [], segmentCheckSchema)
   return (Array.isArray(result?.changed) ? result.changed : []).map(m => ({ source: clean(m?.source, 120), spoken: clean(m?.spoken, 160), why: clean(m?.why, 160) })).filter(m => m.source && m.why).slice(0, 8)
 }
@@ -604,7 +599,7 @@ async function weakContent(providers, session, scripts, field = null, { followsR
   // What the student answered with "알아서" or "모름" (answerAsk writes these onto the topic's facts).
   const notGiven = (session.topic?.facts || []).filter(f => /훅ai 재량|수강생이 모름/.test(String(f))).map(f => clean(f, 160)).slice(0, 6)
   const result = await providers.json('studio-script-content', `릴스 대본을 이 영상의 시청자 입장에서 읽고 내용의 값을 봅니다. topic은 영상의 주제, promise는 영상이 시청자에게 약속한 것, audience는 시청자, fieldAudience는 이 분야 시청자가 누구이고 무엇을 원하고 걱정하는지입니다(corrections가 있으면 수강생이 바로잡은 뜻이 먼저). 기준: ${CONTENT_PRINCIPLE}
-대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, 답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. followsReference가 true면 이 대본은 터진 레퍼런스의 흐름을 따른 안입니다: 레퍼런스가 영상 안에서 밝히지 않고 영상 밖(캡션 등)으로 넘긴 답은 이 대본도 일부러 밝히지 않으므로, 답이나 따라 할 기준이 영상 안에 없다는 것은 약한 이유로 삼지 않고, 밝히지 않는 채로도 각 줄이 이번 소재의 구체적인 사실을 말하는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
+대본(scripts의 각 안)의 알맹이를 하나씩 보고, 기준에 못 미치는 줄만 weak에 그 줄을 한 글자도 바꾸지 않고 옮겨 적고 why에 무엇이 약한지 한 줄로 씁니다: 이 시청자가 이미 알아 새로울 것이 없는 말, 구체적인 행동·장면·숫자 없이 태도나 원칙만 말하는 줄, 약속의 답이 아닌 주변 정보, 이 주제가 아니어도 그대로 쓸 수 있는 말. 첫 문장과 마무리의 장치(질문·선언·행동 요청), 알맹이 사이를 잇는 말, 답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄, [대괄호] 빈칸이 든 줄은 알맹이가 아니므로 적지 않습니다. notGiven이 있으면 수강생이 주지 않고 훅ai에게 맡긴 재료가 있다는 뜻입니다: 화자 본인만 말할 수 있는 결과·판정·경험이 그 줄에 없다는 것은 다시 써도 채울 수 없으므로 약한 이유로 삼지 않고, 그 줄이 주어진 사실만으로 시청자에게 값이 있는지만 봅니다. followsReference가 true면 이 대본은 터진 레퍼런스의 흐름을 따른 안입니다: 레퍼런스가 영상 안에서 밝히지 않고 영상 밖(캡션 등)으로 넘긴 답을 이 대본도 영상 안에서 밝히지 않았으면, 답이나 따라 할 기준이 영상 안에 없다는 것은 약한 이유로 삼지 않고, 그때도 각 줄이 이번 소재의 구체적인 사실을 말하는지만 봅니다. 값이 있는 줄은 적지 않습니다.`,
     { topic: session.topic?.title, promise: session.thumbnail?.plan?.promise || session.topic?.promise || '', audience: session.thumbnail?.plan?.reader || session.topic?.audience || '', fieldAudience: field?.audience || '', ...correctionsContext(session), ...(notGiven.length ? { notGiven } : {}), ...(followsReference ? { followsReference: true } : {}), scripts: texts }, [], contentCheckSchema).catch(() => null)
   return (Array.isArray(result?.weak) ? result.weak : []).map(m => ({ line: clean(m?.line, 160), why: clean(m?.why, 160) })).filter(m => m.line && m.why).slice(0, 8)
     .map(m => `알맹이가 약한 줄 "${m.line}": ${m.why}`)

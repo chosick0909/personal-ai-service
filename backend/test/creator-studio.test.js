@@ -941,8 +941,9 @@ test('what a reference never tells stays untold in version A: the writer, the se
     return { options: [{ label: 'B', why: 'w', lines: [line('b1'), line('b2')] }], placeholders: [] } } })
   const { value } = await generateStage({ db, makeProviders }, session, 'script')
   const write = calls.find(c => c.op === 'studio-script' && /레퍼런스 공식 그대로'를 씁니다/.test(c.instructions))
-  assert.match(write.instructions, /같은 자리까지 밝히지 않고, 원문이 밝힌 자리에서 같은 방식으로 밝히거나 넘깁니다/)
-  assert.match(calls.find(c => c.op === 'studio-script-check').instructions, /source가 정체를 말하지 않고 가리키기만 한 것을 spoken이 그 구간에서 밝혔거나/)
+  // Whether version A holds back what the reference holds back is left to the writer: neither told to hide it nor not to.
+  assert.doesNotMatch(write.instructions, /같은 자리까지 밝히지 않고|그보다 더 말하지 않습니다/)
+  assert.doesNotMatch(calls.find(c => c.op === 'studio-script-check').instructions, /가리키기만 한 것을 spoken이 그 구간에서 밝혔거나/)
   assert.match(calls.find(c => c.op === 'studio-script-content').instructions, /답을 일부러 뒤로 미루어 시청자를 궁금하게 두는 줄/)
   await generateStage({ db, makeProviders }, { ...session, script: value }, 'caption')
   assert.match(calls.find(c => c.op === 'studio-caption').instructions, /대본이 미뤄 둔 답을 수강생의 사실과 research로 빠짐없이 적고/)
@@ -1121,7 +1122,7 @@ test('version A reads the flow the reel’s analysis already holds: lines only, 
   const segment = writes[0].schema.properties.segments.items.properties
   assert.deepEqual(Object.keys(segment), ['lines'], 'the reference lines and their reading are not written out again')
   assert.equal(segment.lines.items.properties.seconds, undefined, 'seconds are counted from the words')
-  assert.ok(writes[0].schema.properties.withheld)
+  assert.equal(writes[0].schema.properties.withheld, undefined)
   // The checks read the written lines against the reference lines the flow kept.
   assert.deepEqual(calls.find(c => c.op === 'studio-script-check').input.pairs.map(p => p.source), [ref[0], `${ref[1]} ${ref[2]}`, ref[3], ref[4]])
   // The rewrite has the draft the reads were made of, and keeps what was not flagged.
