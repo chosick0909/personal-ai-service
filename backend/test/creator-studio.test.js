@@ -1111,7 +1111,7 @@ test('a shop of the speaker\'s own that was given no name is not searched by a g
   const client = () => ({ responses: { create: async ({ input }) => { searches.push(input)
     return { output_text: JSON.stringify({ findings: [{ text: '처음 가는 카페에서는 뭘 시킬지 몰라 대표 메뉴만 시킨다는 글이 많다', source: 'https://cafe.example.com/1', official: false }] }), output: [] } } } })
   const providers = named => ({ call: (_p, _op, fn) => fn(), json: async (op, _i, input) => op === 'studio-research-kind' ? (abouts.push(input), { kind: 'picks', subject: '동네 카페 첫 방문 주문 순서', named, searchName: named ? '우리카페' : '' })
-    : { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [] } })
+    : { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [0] } })
   const session = { id: 's50', brief: '카페 홍보요', topic: { title: '우리 카페 첫 방문 가이드', answers: [{ q: '어떤 카페인가요?', a: '몰라요 그냥 동네 카페에요' }], facts: [] } }
   const research = await researchTopic(providers(false), session, { client, readPage: async () => '' })
   assert.deepEqual(abouts[0].said, ['몰라요 그냥 동네 카페에요'], 'the reader of the topic sees what the student said in chat, not the title alone')
@@ -1119,7 +1119,7 @@ test('a shop of the speaker\'s own that was given no name is not searched by a g
   assert.match(searches[0], /이름을 짐작해 특정 가게·제품·서비스를 찾지 않고/)
   assert.doesNotMatch(searches[0], /조사 대상: 우리카페/)
   assert.equal(research.unnamed, true)
-  assert.deepEqual(research.facts, ['(경험담·커뮤니티 글) 처음 가는 카페에서는 뭘 시킬지 몰라 대표 메뉴만 시킨다는 글이 많다'])
+  assert.deepEqual(research.facts, ['(경험담·커뮤니티 글) 처음 가는 카페에서는 뭘 시킬지 몰라 대표 메뉴만 시킨다는 글이 많다'], 'what was found on the viewer\'s side stays even when the summary reads it as beside the speaker\'s shop')
   assert.deepEqual(research.factSources, ['https://cafe.example.com/1'], 'each fact keeps the page it was read on')
   assert.match(UNNAMED_NOTE, /지어내지 않고, 수강생에게 묻거나 빈칸으로 남깁니다/)
   searches.length = 0
@@ -1142,4 +1142,18 @@ test('출처 보기: a script line keeps the research items it was written from,
   assert.deepEqual(out.sources, [{ ref: '사실1', text: research.facts[0], url: 'https://health.example.com/a' }, { ref: '사실2', text: research.facts[1], url: '' }, { ref: '후기1', text: research.reviews[0], url: '' }], 'only an https page is kept as a link')
   assert.equal(withSources(options, null).sources, undefined)
   assert.ok(withSources(options, null).options[0].lines.every(l => !l.cites))
+})
+
+test('a stage that stops to ask keeps the research and field found while it ran', async () => {
+  const { runStageJob } = await import('../src/creator-tools/studio/engine.js')
+  const db = fakeDb()
+  db.tables.studio_sessions.set('s1', { id: 's1', user_id: 'u1', mode: 'topic', sources: {}, stage: 'thumbnail', brief: '우리 카페 홍보요', job_status: 'running', job_stage: 'thumbnail', placeholders: [], topic: { title: '우리 카페 홍보', facts: [], category: '기타' } })
+  const deps = { db, previewLinger: 0, schedule: (_k, task) => task(), makeProviders: () => ({ call: async () => { throw new Error('no search here') }, json: async op => op === 'studio-category' ? { category: '일상' }
+    : op === 'studio-thumbnail' ? { questions: [{ key: 'menu', question: '손님이 제일 많이 찾는 게 뭐예요?', chips: [] }], options: [], placeholders: [] } : { kind: 'other', subject: 's', named: true, searchName: '' } }) }
+  await runStageJob(deps, 's1', 'thumbnail')
+  const parked = db.tables.studio_sessions.get('s1')
+  assert.equal(parked.ask?.questions?.[0]?.key, 'menu')
+  assert.deepEqual(parked.topic.askedStages, ['thumbnail'])
+  assert.equal(parked.topic.category, '일상'); assert.equal(parked.topic.categoryChecked, true)
+  assert.ok(parked.topic.research, 'the research done before the question is still on the plan, so it is not done again after the answer')
 })

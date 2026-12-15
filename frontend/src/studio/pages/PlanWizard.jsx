@@ -646,7 +646,7 @@ export default function PlanWizard({ sessionId }) {
         : <span key={slot} className="st-pill st-pill-gray" style={{ fontSize: 14 }}>{SLOT_LABELS[slot]} · {s.label}</span>)}</div>}
       {session.ask && session.ask.stage === session.stage && !generating ? <AskCard ask={session.ask} busy={chatBusy} onAnswer={a => send(a, { openChat: false })} />
         : generating ? <div className="st-stack">{session.stage === 'script' && <ScriptPreview preview={session.job?.preview} />}<HookLoader title={`훅ai가 ${STAGES.find(([id]) => id === session.stage)?.[1]} 만드는 중`} stages={GEN_STAGES} stageIndex={genStage(session.job?.doing, elapsed)} startedAt={session.job.startedAt}
-            reason={waitReason(session.job?.doing, { stage: session.stage, researched: Boolean(session.topic?.research && !session.topic.research.failed) })} />
+            reason={waitReason(session.job?.doing, { stage: session.stage, researched: Boolean(session.topic?.research?.facts?.length || session.topic?.research?.reviews?.length) })} />
             <div className="st-row" style={{ justifyContent: 'center', gap: 8 }}>
               <button type="button" className="st-btn st-btn-ghost" onClick={cancel}><X size={18} />취소하고 돌아가기</button>
               {skippable.has(session.stage) && <button type="button" className="st-btn st-btn-ghost" onClick={skipRunning}>이 단계 건너뛰기<ArrowRight size={18} /></button>}

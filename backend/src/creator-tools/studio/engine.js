@@ -981,7 +981,10 @@ export function runStageJob(deps, sessionId, stage) {
         preview.total = v.total; preview.versions[v.index] = { label: v.label, lines: v.lines, checked: v.checked }; previews.set(sessionId, preview) } })
       if (asks) {
         // 훅ai needs facts first: park the stage, ask the first question in chat, wait for answers.
-        const topic = { ...(session.topic || {}), askedStages: [...(session.topic?.askedStages || []), stage] }
+        // On the topic as it is now: the research and field found while this stage ran were saved on it after the row
+        // was read above, and parking with that older copy threw them away (the web search then ran a second time).
+        const now = await query(db.from('studio_sessions').select('topic').eq('id', sessionId).maybeSingle()).catch(() => null)
+        const topic = { ...(now?.topic || session.topic || {}), askedStages: [...(session.topic?.askedStages || []), stage] }
         const parked = await query(stillRunning(db.from('studio_sessions').update({ topic, ask: { stage, questions: asks, index: 0 }, job_status: 'idle', job_stage: null, job_error: null, updated_at: new Date().toISOString() }).eq('id', sessionId), stage).select('id'))
         if (parked?.length) await query(db.from('studio_messages').insert({ session_id: sessionId, user_id: session.user_id, role: 'hookai', stage, content: asks[0].question, meta: { chips: asks[0].chips, ask: asks[0].key } }))
         return

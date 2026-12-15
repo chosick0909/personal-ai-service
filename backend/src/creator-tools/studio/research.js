@@ -117,7 +117,9 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   // still returned disclosure rules with "so this is what they have in common" written on the end). A product or a
   // place is itself the topic, so everything found about it stays.
   const named = NAMED.has(kind) && !unnamed
-  const off = named || !Array.isArray(summary?.offTopic) ? [] : summary.offTopic
+  // What was searched for a subject of the speaker's own is the viewer's side by design: read against the speaker's shop
+  // it all looks beside the topic (in production the reader of the summary took every finding out), so it stays.
+  const off = NAMED.has(kind) || !Array.isArray(summary?.offTopic) ? [] : summary.offTopic
   const factItems = found.filter((_, n) => !off.includes(n))
   return {
     brief,
