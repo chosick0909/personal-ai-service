@@ -514,8 +514,10 @@ const HANGUL = /[\uAC00-\uD7A3]/
 // title they accepted; topic.facts is 훅ai's summary, so it does not count as a source. Spacing differences are ignored.
 // What the research found counts too, the reviews included: the cover stage is told it may lean on them, and while the
 // reviews were left out here every cover that quoted one was sent back and written a second time for nothing.
+// So does the note of an answer the student left to 훅ai or did not know (topic.facts keeps the answer in those
+// words): a cover that quoted the note was sent back the same way. And so does the field the plan was filed under (살림, 부업…).
 export function ungroundedQuotes(session, quotes) {
-  const source = plain([session.brief, ...(session.topic?.answers || []).map(a => typeof a === 'string' ? a : `${a?.q || a?.question || ''} ${a?.a || a?.answer || ''}`), ...(session.attachments || []).map(a => a?.content), session.topic?.title, session.topic?.research?.subject, ...(session.topic?.research?.facts || []), ...(session.topic?.research?.reviews || []), ...(session.topic?.research?.viewerQuestions || [])].join(' \n '))
+  const source = plain([session.brief, ...(session.topic?.answers || []).map(a => typeof a === 'string' ? a : `${a?.q || a?.question || ''} ${a?.a || a?.answer || ''}`), ...(session.attachments || []).map(a => a?.content), session.topic?.title, session.topic?.category, ...(session.topic?.facts || []).filter(f => /훅ai 재량|수강생이 모름/.test(String(f))), session.topic?.research?.subject, ...(session.topic?.research?.facts || []), ...(session.topic?.research?.reviews || []), ...(session.topic?.research?.viewerQuestions || [])].join(' \n '))
   const grounded = quote => {
     const chars = [...plain(quote).replace(/ /g, '')]
     if (!chars.length) return true

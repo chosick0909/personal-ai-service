@@ -435,6 +435,8 @@ test('a thumbnail draft that quotes words the student never wrote is rewritten f
   assert.deepEqual(ungroundedQuotes(session, ['쿠팡 냉동만두 세일즈', '냉동 만두', '냉동만두 세일', '세일 기간']), ['냉동만두 세일', '세일 기간'], 'spacing is ignored; a quote that stops mid-word or comes from 훅ai\'s own facts is not the student\'s words')
   assert.deepEqual(ungroundedQuotes({ brief: '냉동만두를 팔아요' }, ['냉동만두']), [], 'a particle after the quote is fine')
   assert.deepEqual(ungroundedQuotes({ brief: '추천', topic: { research: { facts: ['수납함은 3,000원이다.'], reviews: ['핸드워시는 "다 쓰면 바로 다시 사게" 된다고 했다.'] } } }, ['다 쓰면 바로 다시 사게', '3,000원', '반값']), ['반값'], 'what the research found, reviews included, is a source a cover may quote')
+  assert.deepEqual(ungroundedQuotes({ brief: '추천', topic: { facts: ['picks: 훅ai 재량(수강생이 맡김) — 알아서 해주세요', '훅ai가 정리한 요약'] } }, ['picks: 훅ai 재량(수강생이 맡김) — 알아서 해주세요', '알아서 해주세요', '정리한 요약']), ['정리한 요약'], 'the note of an answer left to 훅ai is the student\'s answer; the rest of topic.facts is still 훅ai\'s summary')
+  assert.deepEqual(ungroundedQuotes({ brief: '다이소 추천', topic: { category: '살림' } }, ['살림', '살림 꿀팁']), ['살림 꿀팁'], 'the field the plan is filed under may be named on the cover')
 })
 
 test('a chat revision is written before it is described, and one that misses a student\'s condition is rewritten once', async () => {
