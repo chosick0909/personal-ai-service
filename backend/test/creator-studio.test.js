@@ -491,6 +491,35 @@ test('what the search brought back beside the topic is taken out before the plan
   assert.equal(product.facts.length, 2)
 })
 
+test('a finding restated past what its page says is put back to the page\'s own sentence, or left out', async () => {
+  const { researchTopic, synthesisPrompt, synthesisSchema } = await import('../src/creator-tools/studio/research.js')
+  const facts = [
+    { text: '부양가족 소득기준 초과 여부는 1~10월 소득으로만 판단한다', quote: '소득기준 초과 부양가족 명단은 1~10월(근로소득은 상반기) 소득을 기준으로 제공됩니다', source: 'https://tax.example.com/a', official: true },
+    { text: '간소화에 없는 자료는 발급기관에서 받아 회사에 낸다', quote: '간소화에서 제공하지 않는 자료는 발급기관에서 직접 발급받아 회사에 제출합니다', source: 'https://tax.example.com/b', official: true },
+    { text: '원문 문장이 없는 내용', source: 'https://tax.example.com/c', official: true }]
+  const reviews = [{ text: '무엇에 대한 말인지 알 수 없는 후기', quote: '그렇게 했더니 됐어요', source: 'https://blog.example.com/1', official: false }, { text: '일괄제공을 써도 안경비는 빠져 있었다', quote: '일괄제공을 썼는데 안경비는 빠져 있었어요', source: 'https://blog.example.com/2', official: false }]
+  const asked = []
+  const client = () => ({ responses: { create: async ({ input }) => (asked.push(input), { output_text: JSON.stringify({ findings: /흔히 잘못 알고/.test(input.split('\n')[1]) ? reviews : facts }), output: [] }) } })
+  const summaries = []
+  const providers = { call: (_p, _op, fn) => fn(), json: async (op, _i, input) => op === 'studio-research-kind' ? { kind: 'information', subject: '연말정산', named: true, searchName: '연말정산' }
+    : (summaries.push(input), { viewerQuestions: [], avoid: [], unconfirmed: [], offTopic: [], misread: [
+      { part: 'facts', n: 0, text: '소득기준 초과 부양가족 명단은 1~10월(근로소득은 상반기) 소득을 기준으로 제공된다' },
+      { part: 'facts', n: 2, text: '원문 문장이 없는 항목은 고치지 않는다' },
+      { part: 'reviews', n: 0, text: '' }] }) }
+  const research = await researchTopic(providers, { id: 's31', brief: '연말정산', topic: { title: '연말정산', facts: [] } }, { client, readPage: async () => '' })
+  assert.match(asked[0], /"quote":"그 내용이 적힌 원문의 문장을 고치지 않고 그대로"/, 'the searcher gives the page\'s own sentence with each finding')
+  assert.equal(summaries[0].facts[0].quote, facts[0].quote, 'the reader sees each fact beside its sentence')
+  assert.deepEqual(summaries[0].reviews[1], { n: 1, text: reviews[1].text, quote: reviews[1].quote })
+  assert.deepEqual(research.facts, ['소득기준 초과 부양가족 명단은 1~10월(근로소득은 상반기) 소득을 기준으로 제공된다', facts[1].text, facts[2].text], 'the restated fact says what its sentence says; a fact with no sentence is left as found')
+  assert.deepEqual(research.reviews, [reviews[1].text], 'a review whose sentence does not say what it is about is left out')
+  assert.deepEqual(research.reviewSources, ['https://blog.example.com/2'], 'sources stay in step with what is kept')
+  assert.deepEqual(research.factSources, facts.map(f => f.source))
+  assert.deepEqual(research.factQuotes, [facts[0].quote, facts[1].quote, ''], 'the sentence each fact was read from is kept beside it')
+  assert.deepEqual(research.reviewQuotes, [reviews[1].quote])
+  assert.match(synthesisPrompt, /misread: facts와 reviews의 항목마다 text를 quote/)
+  assert.ok(synthesisSchema.required.includes('misread'))
+})
+
 test('picks the student leaves to 훅ai are filled with the real names the research found, never with the speaker\'s own results', async () => {
   const { ASK_RULE } = await import('../src/creator-tools/studio/engine.js')
   assert.match(ASK_RULE, /맡긴 것이 영상의 알맹이가 될 대상[^.]*이면, 알맹이 자리를 비우거나 이름 없이 가리키는 말로 넘기지 않습니다/)

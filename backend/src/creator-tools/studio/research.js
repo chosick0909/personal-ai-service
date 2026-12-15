@@ -24,7 +24,11 @@ export const kindSchema = { type: 'object', additionalProperties: false, require
 export const kindPrompt = `brief(수강생이 쓴 글)와 topic이 다루는 대상을 보고 유형을 고릅니다. corrections가 있으면 수강생이 직접 바로잡은 뜻이니 그 뜻으로 읽습니다. product: 특정 제품(화장품·식품·생활용품·전자기기 등). place_service: 가게·장소·병원·숙소·앱·강의 같은 서비스. picks: 제품이나 장소 하나가 아니라, 어느 매장·브랜드·분류 안의 여러 제품·장소 가운데 무엇을 꼽느냐가 내용인 주제(추천·비교·모음, 사서 써 본 것들을 가르는 이야기). 화자의 경험으로 풀어 가는 주제라도 영상에 실제 제품·장소의 이름이 나와야 하면 experience가 아니라 picks입니다. information: 건강·돈·생활 정보나 방법처럼 사실이 중요한 주제. experience: 화자의 경험·일상·이야기가 중심. other: 그 밖. subject는 대상 한 줄, searchName은 검색창에 넣을 정확한 이름(브랜드+제품명처럼, picks는 고를 범위가 되는 매장·브랜드·분류의 이름).
 named: 조사 대상을 다른 것과 구별해 주는 이름이 수강생이 직접 쓴 말(brief, said, corrections)에 실제로 적혀 있으면 true. topic은 훅ai가 정리한 제목이므로, 거기에만 있는 말은 수강생이 준 이름이 아닙니다. 대상이 화자 자신의 가게·제품·서비스인데 수강생이 그 이름을 적지 않았으면 false입니다: 자기 것을 가리키는 말(우리·저희·내)이나 종류를 가리키는 말은 이름이 아니고, 이름을 짐작해 채우지 않습니다. 이때 searchName은 빈 문자열로 둡니다. 이름 없이 찾을 수 있는 주제(information, experience, other)는 true.`
 
-const OUTPUT = '결과는 JSON 하나로만: {"findings":[{"text":"찾은 내용 하나(한 문장)","source":"그 내용을 확인한 페이지 주소","official":true}]} official은 제조사·브랜드 공식몰·공식 페이지·공공기관이면 true, 판매처·후기·블로그·커뮤니티면 false. 광고성 과장과 출처를 확인할 수 없는 수치는 넣지 않고, 찾지 못하면 빈 배열로 둡니다.'
+// A finding is checked against the page's own words.  The searcher read a tax office note on which months of income a
+// reference list is drawn from and wrote it up as the rule that decides the deduction itself, and the script then told
+// viewers the wrong rule.  Each finding now carries the sentence it was read from, and the reader of the summary
+// compares the two (see misread).
+const OUTPUT = '결과는 JSON 하나로만: {"findings":[{"text":"찾은 내용 하나(한 문장)","quote":"그 내용이 적힌 원문의 문장을 고치지 않고 그대로","source":"그 내용을 확인한 페이지 주소","official":true}]} text는 quote가 말한 것만 말합니다: quote가 무엇에 대한 말인지(대상·범위·조건·기간)를 바꾸거나 넓히지 않고, 원문에 없는 결론을 덧붙이지 않습니다. 원문의 문장을 댈 수 없는 내용은 넣지 않습니다. official은 제조사·브랜드 공식몰·공식 페이지·공공기관이면 true, 판매처·후기·블로그·커뮤니티면 false. 광고성 과장과 출처를 확인할 수 없는 수치는 넣지 않고, 찾지 못하면 빈 배열로 둡니다.'
 // A search that only matched the topic's words brought back rules and policy notes next to the topic (a reel on
 // "people who keep earning on Instagram" got disclosure rules), and the plan was then written around those.
 // Told only to stay on topic, the search still returned disclosure rules and eligibility conditions, each with a clause
@@ -71,9 +75,10 @@ const SEARCHES = {
 // the viewer's side.
 const UNNAMED = [['facts', '이 영상의 대상은 화자 본인의 가게·제품·서비스이고, 수강생은 그 이름을 알려 주지 않았습니다. 이름을 짐작해 특정 가게·제품·서비스를 찾지 않고, 그 대상만의 사실(이름·구성·가격·위치·그곳에 대한 후기)도 찾지 않습니다: 그것은 화자만 압니다. 조사는 시청자 쪽을 찾습니다: 같은 종류의 가게·제품·서비스를 처음 찾는 사람들이 실제로 겪는 상황, 망설이거나 미루는 이유, 자주 하는 말과 질문을 경험담·커뮤니티·댓글에서 그 말투 그대로 찾습니다. 특정 가게·제품의 이름과 그곳의 메뉴·가격은 적지 않습니다.']]
 export const UNNAMED_NOTE = '영상의 대상이 화자 본인의 것인데 수강생이 그 이름을 알려 주지 않아, 그 대상만의 사실(이름·구성·가격·위치·그곳에 대한 후기)은 조사하지 않았습니다. 이 사실들은 화자에게서만 나옵니다: research에 없으므로 지어내지 않고, 수강생에게 묻거나 빈칸으로 남깁니다.'
-export const synthesisSchema = { type: 'object', additionalProperties: false, required: ['viewerQuestions', 'avoid', 'unconfirmed', 'offTopic'], properties: {
+export const synthesisSchema = { type: 'object', additionalProperties: false, required: ['viewerQuestions', 'avoid', 'unconfirmed', 'offTopic', 'misread'], properties: {
+  misread: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['part', 'n', 'text'], properties: { part: { type: 'string', enum: ['facts', 'reviews'] }, n: { type: 'integer' }, text: { type: 'string' } } } },
   viewerQuestions: { type: 'array', items: { type: 'string' } }, avoid: { type: 'array', items: { type: 'string' } }, unconfirmed: { type: 'array', items: { type: 'string' } }, offTopic: { type: 'array', items: { type: 'integer' } } } }
-export const synthesisPrompt = `조사한 내용(facts: 공식·판매처 정보, reviews: 후기)을 보고 기획에 쓸 정리를 합니다. viewerQuestions: 이 대상에 대해 시청자가 궁금해하거나 망설이는 점 최대 5개(후기에서 되풀이된 것을 우선). avoid: 표시·광고 규정이나 사실 확인 때문에 영상에서 단정하면 안 되는 표현 최대 5개. unconfirmed: 영상에 중요한데 공식 정보로 확인하지 못한 것(구성품, 사용법 등) 최대 5개. offTopic: facts 가운데 주제(topic)가 시청자에게 약속한 것의 답도, 그 답에 붙는 주의·조건도 아닌 것의 번호(n). 주제를 다루는 사람이라면 누구나 지켜야 하는 규정·자격 조건·표시 의무(주제가 바로 그것을 묻는 경우는 제외)와, 주제의 낱말만 겹치고 다른 이야기를 하는 내용이 여기에 듭니다. 내용 끝에 "그래서 이것이 주제의 답"이라는 풀이가 붙어 있어도 내용 자체로 판단합니다. 없으면 [].`
+export const synthesisPrompt = `조사한 내용(facts: 공식·판매처 정보, reviews: 후기)을 보고 기획에 쓸 정리를 합니다. viewerQuestions: 이 대상에 대해 시청자가 궁금해하거나 망설이는 점 최대 5개(후기에서 되풀이된 것을 우선). avoid: 표시·광고 규정이나 사실 확인 때문에 영상에서 단정하면 안 되는 표현 최대 5개. unconfirmed: 영상에 중요한데 공식 정보로 확인하지 못한 것(구성품, 사용법 등) 최대 5개. offTopic: facts 가운데 주제(topic)가 시청자에게 약속한 것의 답도, 그 답에 붙는 주의·조건도 아닌 것의 번호(n). 주제를 다루는 사람이라면 누구나 지켜야 하는 규정·자격 조건·표시 의무(주제가 바로 그것을 묻는 경우는 제외)와, 주제의 낱말만 겹치고 다른 이야기를 하는 내용이 여기에 듭니다. 내용 끝에 "그래서 이것이 주제의 답"이라는 풀이가 붙어 있어도 내용 자체로 판단합니다. 없으면 []. misread: facts와 reviews의 항목마다 text를 quote(그 내용이 적힌 원문의 문장)와 견주어, text가 quote가 말한 것과 달라진 항목을 적습니다: quote가 말하는 대상·범위·조건·기간이 text에서 바뀌었거나 넓어진 것, quote에 없는 결론이 붙은 것. part는 facts 또는 reviews, n은 그 항목의 번호, text에는 quote가 실제로 말한 범위 그대로 다시 쓴 한 문장을 적습니다. quote만으로는 무엇에 대한 말인지 알 수 없으면 text를 빈 문자열로 둡니다(그 항목은 쓰지 않습니다). quote가 없는 항목과 quote와 같은 말을 하는 항목은 적지 않습니다. 없으면 [].`
 
 export const categorySchema = { type: 'object', additionalProperties: false, required: ['category'], properties: { category: { type: 'string', enum: SUCCESS_REEL_CATEGORIES } } }
 
@@ -86,8 +91,8 @@ function citations(response) {
   return [...found.values()].slice(0, 5)
 }
 
-const findings = raw => (Array.isArray(raw?.findings) ? raw.findings : []).map(f => typeof f === 'string' ? { text: clean(f, 300), source: '', official: false }
-  : { text: clean(f?.text, 300), source: /^https:\/\//.test(f?.source || '') ? clean(f.source, 500) : '', official: f?.official === true }).filter(f => f.text)
+const findings = raw => (Array.isArray(raw?.findings) ? raw.findings : []).map(f => typeof f === 'string' ? { text: clean(f, 300), quote: '', source: '', official: false }
+  : { text: clean(f?.text, 300), quote: clean(f?.quote, 400), source: /^https:\/\//.test(f?.source || '') ? clean(f.source, 500) : '', official: f?.official === true }).filter(f => f.text)
 
 export async function researchTopic(providers, session, { client = getOpenAIClient, readPage = readPublicPage } = {}) {
   const brief = String(session.brief || '').slice(0, 3000)
@@ -112,7 +117,10 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   })).then(response => ({ part, items: findings(parseModelJson(response?.output_text || '')), cites: citations(response) })).catch(() => ({ part, items: [], cites: [] }))))
   const found = results.filter(r => r.part === 'facts').flatMap(r => r.items).slice(0, 10)
   const reviewItems = results.filter(r => r.part === 'reviews').flatMap(r => r.items).slice(0, 8)
-  const summary = await providers.json('studio-research-summary', synthesisPrompt, { topic: about.topic, brief: brief.slice(0, 600), ...(corrections.length ? { corrections } : {}), subject: plan?.subject, facts: found.map((f, n) => ({ n, ...f })), reviews: reviewItems.map(r => r.text) }, [], synthesisSchema).catch(() => null)
+  const summary = await providers.json('studio-research-summary', synthesisPrompt, { topic: about.topic, brief: brief.slice(0, 600), ...(corrections.length ? { corrections } : {}), subject: plan?.subject, facts: found.map((f, n) => ({ n, ...f })), reviews: reviewItems.map((r, n) => ({ n, text: r.text, quote: r.quote })) }, [], synthesisSchema).catch(() => null)
+  // What the reader found restated past its page's own sentence is put back to what the sentence says, or left out.
+  const mended = (items, part) => items.map((f, n) => { const fix = f.quote && Array.isArray(summary?.misread) ? summary.misread.find(m => m?.part === part && m?.n === n) : null; return fix ? { ...f, text: clean(fix.text, 300) } : f })
+  const facts = mended(found, 'facts'), reviews = mended(reviewItems, 'reviews').filter(r => r.text)
   // A second reader takes out what the search brought back beside the topic (the searcher, asked to stay on topic,
   // still returned disclosure rules with "so this is what they have in common" written on the end). A product or a
   // place is itself the topic, so everything found about it stays.
@@ -120,21 +128,23 @@ export async function researchTopic(providers, session, { client = getOpenAIClie
   // What was searched for a subject of the speaker's own is the viewer's side by design: read against the speaker's shop
   // it all looks beside the topic (in production the reader of the summary took every finding out), so it stays.
   const off = NAMED.has(kind) || !Array.isArray(summary?.offTopic) ? [] : summary.offTopic
-  const factItems = found.filter((_, n) => !off.includes(n))
+  const factItems = facts.filter((f, n) => f.text && !off.includes(n))
   return {
     brief,
     kind,
     subject: clean(plan?.subject, 200),
     // Facts say where they come from, so a seller's wording is not mistaken for the maker's instructions.
     facts: factItems.map(f => f.official ? f.text : `(${named ? '판매처·후기 정보' : '경험담·커뮤니티 글'}) ${f.text}`),
-    reviews: reviewItems.map(r => r.text),
+    reviews: reviews.map(r => r.text),
     // Where each fact and review was read (same order; '' when the search gave no page), for 출처 보기 under the script.
-    factSources: factItems.map(f => f.source), reviewSources: reviewItems.map(r => r.source),
+    factSources: factItems.map(f => f.source), reviewSources: reviews.map(r => r.source),
+    // The page's own sentence each one was read from (same order), kept so a finding can be checked against it later.
+    factQuotes: factItems.map(f => f.quote || ''), reviewQuotes: reviews.map(r => r.quote || ''),
     ...(unnamed ? { unnamed: true } : {}),
     unconfirmed: list(summary?.unconfirmed, 200, 5),
     viewerQuestions: list(summary?.viewerQuestions, 200, 5),
     avoid: list(summary?.avoid, 200, 5),
-    sources: [...[...factItems, ...reviewItems].filter(f => f.source).map(f => ({ title: f.official ? '공식' : '판매처·후기', url: f.source })),
+    sources: [...[...factItems, ...reviews].filter(f => f.source).map(f => ({ title: f.official ? '공식' : '판매처·후기', url: f.source })),
       ...results.flatMap(r => r.cites), ...pages.map(p => ({ title: '수강생이 붙인 링크', url: p.url }))]
       .filter((s, i, all) => all.findIndex(x => x.url === s.url) === i).slice(0, 10),
     at: new Date().toISOString(),
