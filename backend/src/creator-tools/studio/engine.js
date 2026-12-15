@@ -363,7 +363,7 @@ const storyTemplates = () => STORY_TEMPLATES.map(t => ({ title: t.title, when: t
 // A risk is something a rewrite of the script can remove.  Version A's own check listed "캡션 첫 줄에 기준을 적어 주세요"
 // and "멈춰 서는 뒷모습을 짧게 넣어 주세요" as risks, and each sent the whole version back to be written again.
 const SCRIPT_RISKS_ONLY = 'check.swipeRisks에는 대본의 말을 고쳐야만 없앨 수 있는 것만 적습니다. 화면·편집·캡션에서 할 일(어떤 장면을 넣을지, 캡션에 무엇을 적을지)과, 레퍼런스의 흐름을 따르느라 일부러 그렇게 둔 것(밝히지 않고 미뤄 둔 답)은 대본의 문제가 아니므로 적지 않습니다.'
-const SWIPE_LINES = '넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 한 번 들어서는 무엇이 어떻다는 말인지 알 수 없는 줄(한 문장에 여러 대상이 엉켜 있거나, 꾸미는 말이 어느 말에 걸리는지 갈리는 줄), 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)'
+const SWIPE_LINES = '넘기고 싶어지는 줄(궁금한 게 없거나, 예고만 하거나, 누구나 할 수 있는 말이거나, 앞의 말을 반복하거나, 소리 내 읽었을 때 앞뒤가 이어지지 않아 말이 안 되는 줄, 앞에서 꺼낸 문제와 뒤의 원인·해결이 서로 다른 것을 말하는 줄)'
 const SWIPE_CHECK = `다 쓴 뒤 시청자 입장에서 한 줄씩 다시 봅니다. ${SWIPE_LINES}을 찾아 고친 최종본을 냅니다. 고치지 못하고 남은 줄만 check.swipeRisks에 그 줄과 이유로 적습니다. ${SCRIPT_RISKS_ONLY} 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아서 생긴 아쉬움은 다시 써도 없앨 수 없으므로 check.swipeRisks에 적지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.`
 // The same re-read for a version written once, whose check nothing reads: it mends what it finds and lists nothing.
 const ONE_REVIEW = `다 쓴 뒤 시청자 입장에서 한 줄씩 다시 보고, ${SWIPE_LINES}을 고친 최종본을 냅니다. 수강생만 줄 수 있는 재료(화자 본인이 겪은 결과·판정·경험·수치)가 주어지지 않아 아쉬운 자리는 지어내지 않습니다: 그 재료는 수강생이 촬영 전에 채울 것이므로, 무엇을 채우면 되는지를 placeholders에 짧게 적습니다.`

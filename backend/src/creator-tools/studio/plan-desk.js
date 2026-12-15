@@ -51,7 +51,9 @@ const READING = /^studio-(answer-reading|brief-reading|category|research-kind|re
 // A script is written by its own guide, which already says how to read it again before handing it in.  The desk's guide
 // on top of it (several plans in the head, three reviews, rewrite until nothing is found) took a third of the time
 // again for the same scripts: three versions in 122 to 149 seconds with it, 89 to 104 without (2026-12-14, 전세).
-const PLAIN = /^studio-script$/
+// The cover stage's guide ends with its own reading too.  With the desk's guide in front of it one cover set took 225
+// seconds to write, 51 without (same model, same thinking, 다이소 추천, 2026-12-15), and read no better.
+const PLAIN = /^studio-(script|thumbnail)$/
 export const guided = operation => !READING.test(operation) && !PLAIN.test(operation)
 const TALK = /^studio-(topic|ideas)$/
 export const effortFor = operation => READING.test(operation) || TALK.test(operation) ? 'high' : 'xhigh'
