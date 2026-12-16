@@ -142,6 +142,8 @@ const ADMIN_UNLIMITED_EMAILS = new Set([
   'rlawoejr1234@gmail.com',
   'jjung.0301.haha@gmail.com',
   'youngduu430@gmail.com',
+  'hyenimtv@gmail.com',
+  'hyenim@hbiz.company',
 ])
 
 function isAdminUnlimitedEmail(email) {
