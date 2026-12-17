@@ -35,7 +35,7 @@ import { registerCarouselRoutes } from './carousel-routes.js'
 import { registerEditFrameRoutes } from './edit-frames.js'
 import { registerEditAgentRoutes } from './edit-agent.js'
 import { registerEditDeskRoutes } from './edit-desk.js'
-import { planProviders, plannersOnline } from './plan-desk.js'
+import { planProviders, plannersOnline, planWait } from './plan-desk.js'
 import { normalizeCarouselSources, applyCarouselPatch, applyCarouselProposal, companionPlan } from './carousel.js'
 import { designImages } from './carousel-images.js'
 
@@ -257,7 +257,7 @@ export function registerStudioRoutes(router) {
     const t = req.body?.topic || {}
     // Started from what the student wrote: 훅ai reads the topic out of the content, and keeps how-to requests apart
     // ("대본은 30초 안으로" is not what the reel is about). Without an answer, the first sentence stands in as before.
-    const reading = t.fromBrief && String(row.brief || '').trim().length >= 4 ? await readBrief(deps().makeProviders(AbortSignal.timeout(60000)),
+    const reading = t.fromBrief && String(row.brief || '').trim().length >= 4 ? await readBrief(deps().makeProviders(planWait(req.auth.userId, 60000), req.auth.userId),
       { brief: row.brief, previousTopic: row.topic?.title || '', previousBrief: row.topic?.brief || '' }).catch(() => null) : null
     const keep = Boolean(reading?.sameSubject && row.topic?.title)
     const requests = [...new Set([...(keep ? row.topic.requests || [] : []), ...(t.fromBrief ? reading?.requests || [] : row.topic?.requests || [])])].slice(0, 8)
