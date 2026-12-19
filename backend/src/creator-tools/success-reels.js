@@ -88,6 +88,8 @@ export function normalizeIngest(body, now = Date.now()) {
       categoryName: text(account.categoryName, 150), isVerified: account.isVerified === true },
     reels,
     source: text(body.source, 120) || null,
+    // The overseas collector's accounts are kept only by the overseas bar, whatever region the review finds.
+    overseasOnly: body.role === 'overseas',
   }
 }
 
@@ -144,7 +146,7 @@ export async function ingestAccount(deps, body) {
   const { db, providers, readImage } = deps
   const now = deps.now ?? Date.now()
   const input = normalizeIngest(body, now)
-  const qualified = qualifyingReels(input.reels, now)
+  const qualified = input.overseasOnly ? input.reels.filter(reel => meetsBar(reel, 'overseas', now)) : qualifyingReels(input.reels, now)
   const existing = await query(db.from('creator_reel_accounts').select('*').eq('username', input.username).maybeSingle())
   await query(db.from('creator_reel_accounts').upsert({ username: input.username, profile: { ...input.profile, recentReels: input.reels.slice(0, 24) },
     last_seen_at: new Date(now).toISOString() }, { onConflict: 'username', ignoreDuplicates: false }))
@@ -182,7 +184,7 @@ export async function ingestAccount(deps, body) {
 
   let saved = 0
   for (const reel of qualified) {
-    if (!meetsBar(reel, review.region === 'overseas' ? 'overseas' : 'domestic', now)) continue
+    if (!meetsBar(reel, input.overseasOnly || review.region === 'overseas' ? 'overseas' : 'domestic', now)) continue
     const judged = withFit(review.reels?.find(r => r.shortcode === reel.shortcode))
     const current = await query(db.from('creator_success_reels').select('thumbnail_path,visible,analysis_status,caption,reference_fit').eq('shortcode', reel.shortcode).maybeSingle())
     // A reel a student saved or analyzed stays listed even if its account is later rejected.

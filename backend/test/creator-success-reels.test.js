@@ -513,6 +513,9 @@ test('overseas reels are kept from 3,000,000 plays within 6 months; domestic one
   const home = fakeDb()
   await ingestAccount({ db: home, providers: providers('domestic'), readImage, now }, body(reels))
   assert.deepEqual([...home.tables.creator_success_reels.keys()], [fresh], 'domestic: 500,000+ within 3 months only')
+  const byOverseasCollector = fakeDb()
+  await ingestAccount({ db: byOverseasCollector, providers: providers('domestic'), readImage, now }, { ...body(reels), role: 'overseas' })
+  assert.deepEqual([...byOverseasCollector.tables.creator_success_reels.keys()], [four], 'the overseas collector keeps 3,000,000+ only, even for a domestic account')
 })
 
 test('the first page opens with recent 10,000,000+ overseas reels, most played first; the overseas list narrows by play steps', async () => {

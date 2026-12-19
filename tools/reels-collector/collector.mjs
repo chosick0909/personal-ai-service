@@ -353,10 +353,15 @@ async function serve() {
 
 // ---------- Daily collection ----------
 const MIN_VIEWS = 500000
+// Same as SUCCESS_REEL_MAX_FOLLOWERS on the server.
+const MAX_FOLLOWERS = 5000000
+const HANGUL = /[\uAC00-\uD7A3]/
 const MAX_AGE_DAYS = 90
 // Overseas reels count from 3,000,000 plays within 6 months (2026-12-19); the server keeps each reel by its account's region.
 const OVERSEAS_MIN_VIEWS = 3000000
 const OVERSEAS_MAX_AGE_DAYS = 180
+// The overseas collector keeps only the overseas bar; the server applies the same bar to what it sends (role).
+const overseasHit = reel => reel.views >= OVERSEAS_MIN_VIEWS && (postedAt(reel.shortcode)?.getTime() || 0) >= Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000
 const hitOf = reel => { const at = postedAt(reel.shortcode)?.getTime() || 0
   return (reel.views >= MIN_VIEWS && at >= Date.now() - MAX_AGE_DAYS * 86400000) || (reel.views >= OVERSEAS_MIN_VIEWS && at >= Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000) }
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -456,7 +461,8 @@ async function collect(dry, dryKeywords, shared = null) {
     ? { keywords: (dryKeywords.length ? dryKeywords : ['피부관리', 'skincare routine']).map(keyword => ({ keyword, region: /[가-힣]/.test(keyword) ? 'domestic' : 'overseas' })), maxAccounts: 5, skipAccounts: [] }
     : await api(config, 'GET', `/success-reels/plan${config.role === 'overseas' ? '?role=overseas' : ''}`)
   const run = dry ? null : await api(config, 'POST', '/success-reels/runs')
-  const stats = { keywords: 0, accounts: 0, qualified: 0, saved: 0, eligible: 0, errors: 0, captions: 0, noProfile: 0, role: plan.role || 'all' }
+  const stats = { keywords: 0, accounts: 0, qualified: 0, saved: 0, eligible: 0, errors: 0, captions: 0, noProfile: 0, domestic: 0, role: plan.role || 'all' }
+  const overseasOnly = plan.role === 'overseas'
   const skip = new Set(plan.skipAccounts)
   const context = shared || await openBrowser()
   const page = context.pages()[0] || await context.newPage()
@@ -518,7 +524,10 @@ async function collect(dry, dryKeywords, shared = null) {
     // Order: weekly revisits of approved accounts, then queued suggestions, then keyword finds.
     const candidates = new Map()
     for (const username of plan.recheckAccounts || []) candidates.set(username, '재방문')
-    for (const row of queue) if (!skip.has(row.username) && !candidates.has(row.username)) candidates.set(row.username, row.source)
+    const addQueue = () => { for (const row of queue) if (!skip.has(row.username) && !candidates.has(row.username)) candidates.set(row.username, row.source) }
+    // The overseas collector first visits accounts whose reel in the search results already meets the overseas bar;
+    // suggested accounts (for a new Instagram login these start with Instagram's own) come after them.
+    if (!overseasOnly) addQueue()
     // Keyword finds are interleaved one account per keyword, so every category gets
     // reels-tab visits even when the daily account limit is smaller than the finds.
     const perKeyword = []
@@ -526,15 +535,24 @@ async function collect(dry, dryKeywords, shared = null) {
       const media = new Map()
       for (const body of await visit(`https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(keyword)}`, 3)) collectMedia(body, media)
       stats.keywords += 1
+      // The overseas collector skips owners whose posts in the results are written in Korean: English keywords
+      // also find Korean creators, and their reels are the Mac mini's to collect.
+      const korean = new Set(overseasOnly ? [...media.values()].filter(item => HANGUL.test(item.caption || '')).map(item => item.owner?.toLowerCase()) : [])
       const owners = [...new Set([...media.values()].sort((a, b) => (b.views || 0) - (a.views || 0))
-        .map(item => item.owner?.toLowerCase()).filter(owner => owner && !skip.has(owner)))]
-      perKeyword.push({ source: `${region === 'overseas' ? '해외' : '국내'} 키워드:${keyword}`, owners })
-      await log(`키워드 "${keyword}": 후보 계정 ${owners.length}개`)
+        .map(item => item.owner?.toLowerCase()).filter(owner => owner && !skip.has(owner) && !korean.has(owner)))]
+      const proven = new Set([...media.values()].filter(item => item.views >= OVERSEAS_MIN_VIEWS
+        && (postedAt(item.code)?.getTime() || 0) >= Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000).map(item => item.owner?.toLowerCase()))
+      perKeyword.push({ source: `${region === 'overseas' ? '해외' : '국내'} 키워드:${keyword}`, owners, proven: owners.filter(owner => proven.has(owner)) })
+      await log(`키워드 "${keyword}": 후보 계정 ${owners.length}개${overseasOnly ? `, 그중 300만+ 영상이 보인 계정 ${perKeyword.at(-1).proven.length}개` : ''}`)
       await collectPause(8000, 15000)
     }
-    for (let i = 0; perKeyword.some(k => i < k.owners.length); i += 1) {
-      for (const { source, owners } of perKeyword) if (owners[i] && !candidates.has(owners[i])) candidates.set(owners[i], source)
+    const interleave = pick => {
+      for (let i = 0; perKeyword.some(k => i < pick(k).length); i += 1) {
+        for (const k of perKeyword) { const owner = pick(k)[i]; if (owner && !candidates.has(owner)) candidates.set(owner, k.source) }
+      }
     }
+    if (overseasOnly) { interleave(k => k.proven); addQueue() }
+    interleave(k => k.owners)
     // 2) Each account's reels tab gives play counts, likes, comments and thumbnails.
     for (const [username, source] of [...candidates].slice(0, plan.maxAccounts)) {
       try {
@@ -552,8 +570,20 @@ async function collect(dry, dryKeywords, shared = null) {
           await log(`@${username}: ${profile ? '비공개' : '프로필 없음'}, 건너뜀${hint}`); continue }
         const reels = [...media.values()].filter(item => (!item.owner || item.owner.toLowerCase() === username) && item.clip && item.views)
           .slice(0, 120).map(({ code, views, likes, comments, caption, audio, thumbnailUrl, videoUrl }) => ({ shortcode: code, views, likes, comments, caption, audio, thumbnailUrl, videoUrl }))
-        const hits = reels.filter(hitOf)
-        for (const hit of hits) {
+        // A Korean name, bio or mostly Korean captions mark a domestic account, which the overseas collector leaves.
+        if (overseasOnly && (HANGUL.test(`${profile.full_name || ''} ${profile.biography || ''}`)
+          || reels.filter(r => HANGUL.test(r.caption || '')).length * 2 > reels.length)) {
+          stats.domestic += 1
+          await log(`@${username}: 한국 계정, 해외 수집에서 건너뜀`)
+          queue.splice(0, queue.length, ...queue.filter(row => row.username !== username))
+          await collectPause(8000, 15000)
+          continue
+        }
+        const hits = reels.filter(overseasOnly ? overseasHit : hitOf)
+        const bar = overseasOnly ? '300만+·6개월' : '50만+'
+        // The server turns down celebrity-size accounts before reading any reel, so their reel pages are not opened.
+        const followers = num(profile.follower_count) ?? num(profile.edge_followed_by?.count)
+        for (const hit of followers >= MAX_FOLLOWERS ? [] : hits) {
           if (hit.caption && hit.videoUrl) continue
           try { const read = await readReel(hit.shortcode); hit.caption = hit.caption || read.caption; hit.videoUrl = hit.videoUrl || read.videoUrl } catch (error) { if (error.blocked) throw error }
           await collectPause(4000, 7000)
@@ -564,18 +594,18 @@ async function collect(dry, dryKeywords, shared = null) {
           followers: num(profile.follower_count) ?? num(profile.edge_followed_by?.count), externalUrl: profile.external_url || null,
           isPrivate: profile.is_private === true, isVerified: profile.is_verified === true, categoryName: profile.category_name || '' }
         if (dry) {
-          const huge = account.followers >= 5000000 ? ' ← 초대형 계정, 실제 수집 때 제외' : ''
-          await log(`@${username} (팔로워 ${account.followers ?? '?'}): 릴스 ${reels.length}개 중 50만+·3개월 ${hits.length}개, 추천 계정 ${suggested.size}개${huge}`)
+          const huge = account.followers >= MAX_FOLLOWERS ? ' ← 초대형 계정, 실제 수집 때 제외' : ''
+          await log(`@${username} (팔로워 ${account.followers ?? '?'}): 릴스 ${reels.length}개 중 ${overseasOnly ? '300만+·6개월' : '50만+·3개월'} ${hits.length}개, 추천 계정 ${suggested.size}개${huge}`)
           for (const hit of hits) await log(`   ${hit.shortcode} 조회 ${hit.views} 좋아요 ${hit.likes} 댓글 ${hit.comments} 날짜 ${postedAt(hit.shortcode).toISOString().slice(0, 10)} 썸네일 ${hit.thumbnailUrl ? '있음' : '없음'} 캡션 ${hit.caption ? '있음' : '없음'} 음원 ${hit.audio || '-'}`)
         } else {
-          const result = await api(config, 'POST', '/success-reels/accounts', { account, reels, source })
+          const result = await api(config, 'POST', '/success-reels/accounts', { account, reels, source, role: plan.role })
           stats.saved += result.saved || 0
           if (result.eligible) {
             if (hits.length) stats.eligible += 1
             for (const name of suggested) if (!skip.has(name) && !queued.has(name)) { queued.add(name); queue.push({ username: name, source: `추천 계정:@${username}` }) }
           }
-          await log(hits.length ? `@${username}: 50만+ ${hits.length}개, 저장 ${result.saved}, ${result.eligible ? '공개' : `비공개(${result.reason})`}`
-            : `@${username}: 50만+ 없음`)
+          await log(hits.length ? `@${username}: ${bar} ${hits.length}개, 저장 ${result.saved}, ${result.eligible ? '공개' : `비공개(${result.reason})`}`
+            : `@${username}: ${bar} 없음`)
         }
       } catch (error) {
         if (error.blocked) throw error
