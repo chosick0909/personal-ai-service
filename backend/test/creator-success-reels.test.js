@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { shortcodePostedAt, normalizeIngest, qualifyingReels, reviewDecision, ingestAccount, listSuccessReels, successReelReviewSchema, searchTerm, normalizeCaptions, storeReelCaptions, classifyReelCategories, cacheVideoUrl } from '../src/creator-tools/success-reels.js'
-import { ingestTokenValid, successReelsEnabled } from '../src/creator-tools/success-reels-routes.js'
+import { ingestTokenValid, successReelsEnabled, overseasPlan } from '../src/creator-tools/success-reels-routes.js'
 import { keywordsForDay, keywordsForCatchUp, SUCCESS_REEL_KEYWORDS } from '../src/creator-tools/success-reels-keywords.js'
 import { CREATOR_CATEGORIES, SUCCESS_REEL_CATEGORIES } from '../src/creator-tools/categories.js'
 
@@ -51,6 +51,10 @@ test('collector token is checked against a stored SHA-256 only', () => {
   assert.equal(ingestTokenValid(`Bearer ${'b'.repeat(48)}`, env), false)
   assert.equal(ingestTokenValid(token, env), false)
   assert.equal(ingestTokenValid(`Bearer ${token}`, {}), false)
+  // Two collectors (Mac mini, Mac Studio), each with its own token.
+  const two = { CREATOR_REELS_INGEST_TOKEN_SHA256: `${createHash('sha256').update('c'.repeat(48)).digest('hex')}, ${env.CREATOR_REELS_INGEST_TOKEN_SHA256}` }
+  assert.equal(ingestTokenValid(`Bearer ${token}`, two), true); assert.equal(ingestTokenValid(`Bearer ${'c'.repeat(48)}`, two), true)
+  assert.equal(ingestTokenValid(`Bearer ${'b'.repeat(48)}`, two), false)
   assert.equal(successReelsEnabled('u1', { CREATOR_SUCCESS_REELS_USER_IDS: 'u0, u1' }), true)
   assert.equal(successReelsEnabled('u2', { CREATOR_SUCCESS_REELS_USER_IDS: 'u0, u1', CREATOR_STUDIO2_ENABLED: 'false' }), false)
   assert.equal(successReelsEnabled('u2', {}), true, 'opens with the studio')
@@ -79,14 +83,17 @@ function fakeDb() {
   const uploads = new Map()
   const builder = table => {
     const filters = []
-    let action = 'select', payload, single = false, order, range, limit, head = false
+    let action = 'select', payload, single = false, range, limit, head = false
+    const orders = []
     const run = () => {
       const rows = [...tables[table].values()].filter(row => filters.every(([k, v]) => k === null ? v(row) : row[k] === v))
       if (action === 'upsert') { const key = keys[table]; tables[table].set(payload[key], { ...(tables[table].get(payload[key]) || {}), ...payload }); return null }
       if (action === 'update') { rows.forEach(row => Object.assign(row, payload)); return null }
       let out = rows
       // Descending with nulls last, like the queries in the module.
-      if (order) out = [...out].sort((a, b) => (a[order] ?? '') === (b[order] ?? '') ? 0 : (b[order] ?? '') > (a[order] ?? '') ? 1 : -1)
+      // Several orders sort by the first, then the next for ties (an ascending one where asked).
+      const by = ([k, up]) => (a, b) => (a[k] ?? '') === (b[k] ?? '') ? 0 : ((b[k] ?? '') > (a[k] ?? '') ? 1 : -1) * (up ? -1 : 1)
+      if (orders.length) out = [...out].sort((a, b) => orders.reduce((n, o) => n || by(o)(a, b), 0))
       if (range) out = out.slice(range[0], range[1] + 1)
       if (limit) out = out.slice(0, limit)
       return single ? out[0] ?? null : out
@@ -96,18 +103,18 @@ function fakeDb() {
       // 'analysis->>kind' reads a key inside the analysis, as the queries that tell reels and carousels apart do.
       eq(k, v) { const [col, key] = k.split('->>'); filters.push(key ? [null, row => row[col]?.[key] === v] : [k, v]); return api },
       is(k, v) { const [col, key] = k.split('->>'); filters.push([null, row => ((key ? row[col]?.[key] : row[col]) ?? null) === v]); return api }, maybeSingle() { single = true; return api },
-      neq(k, v) { filters.push([null, row => row[k] !== v]); return api }, gte(k, v) { filters.push([null, row => row[k] != null && row[k] >= v]); return api }, lt(k, v) { filters.push([null, row => row[k] != null && row[k] < v]); return api },
+      neq(k, v) { filters.push([null, row => row[k] !== v]); return api }, gte(k, v) { filters.push([null, row => row[k] != null && row[k] >= v]); return api }, gt(k, v) { filters.push([null, row => row[k] != null && row[k] > v]); return api }, lte(k, v) { filters.push([null, row => row[k] != null && row[k] <= v]); return api }, lt(k, v) { filters.push([null, row => row[k] != null && row[k] < v]); return api },
       upsert(row) { action = 'upsert'; payload = row; return api }, update(row) { action = 'update'; payload = row; return api },
       in(k, values) { filters.push([null, row => values.includes(row[k])]); return api },
       not(k, op, v) { filters.push([null, row => !(op === 'is' && row[k] === v)]); return api },
-      order(k) { order = k; return api }, range(a, b) { range = [a, b]; return api }, limit(n) { limit = n; return api },
+      order(k, options) { orders.push([k, options?.ascending === true]); return api }, range(a, b) { range = [a, b]; return api }, limit(n) { limit = n; return api },
       // Supports the "field.ilike.%term%,field.ilike.%term%" form used for search.
       or(expr) {
         const value = v => v === 'true' ? true : v === 'false' ? false : v
-        const parts = expr.split(',').map(p => p.match(/^(\w+)\.(ilike|is|eq|lt)\.(.*)$/))
+        const parts = expr.split(',').map(p => p.match(/^(\w+)\.(ilike|is|eq|neq|lt)\.(.*)$/))
         const num = t => (/^\d+$/.test(t) ? Number(t) : t)
         const hit = (row, [, f, op, t]) => op === 'ilike' ? String(row[f] ?? '').toLowerCase().includes(t.replace(/^%|%$/g, '').toLowerCase())
-          : op === 'is' ? (row[f] ?? null) === (t === 'null' ? null : value(t)) : op === 'lt' ? row[f] != null && row[f] < num(t) : row[f] === value(t)
+          : op === 'is' ? (row[f] ?? null) === (t === 'null' ? null : value(t)) : op === 'lt' ? row[f] != null && row[f] < num(t) : op === 'neq' ? row[f] != null && row[f] !== value(t) : row[f] === value(t)
         filters.push([null, row => parts.some(part => hit(row, part))]); return api },
       then(resolve) { const data = run(); resolve(head ? { data: null, count: data.length, error: null } : { data, error: null }) },
     }
@@ -164,7 +171,7 @@ test('rejected accounts keep their reels hidden', async () => {
     productionLevel: 'professional', productionEvidence: [], monetizationEvidence: [], replicability: 10, replicabilityEvidence: [],
     category: '뷰티', region: 'overseas', regionEvidence: [], language: 'en',
     reels: input.successReels.map(r => ({ shortcode: r.shortcode, faceVisibility: 'visible', captionKo: '번역' })) }) }
-  const result = await ingestAccount({ db, providers, readImage: async () => 'data:image/jpeg;base64,AA==', now: NOW }, body([reel('Dd8xyurzlmx', 1220000)]))
+  const result = await ingestAccount({ db, providers, readImage: async () => 'data:image/jpeg;base64,AA==', now: NOW }, body([reel('Dd8xyurzlmx', 3220000)]))
   assert.equal(result.eligible, false)
   assert.equal(db.tables.creator_success_reels.get('Dd8xyurzlmx').visible, false)
   assert.equal((await listSuccessReels(db, {})).reels.length, 0)
@@ -483,4 +490,55 @@ test('before the coupon column exists nobody is limited, however the missing col
   forgetReelScopes()
   await assert.rejects(reelScopeFor(dbWith({ code: '57014', message: 'canceling statement due to statement timeout' }), 'student'), e => e.status === 503 || e.statusCode === 503)
   forgetReelScopes()
+})
+
+// A shortcode whose embedded upload time is the given day (the inverse of shortcodePostedAt).
+const codeAt = iso => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+  let id = (BigInt(Date.parse(iso) - 1314220021721) << 23n) + 12345n, out = ''
+  while (id > 0n) { out = A[Number(id % 64n)] + out; id /= 64n }
+  return out }
+
+test('overseas reels are kept from 3,000,000 plays within 6 months; domestic ones from 500,000 within 3 months', async () => {
+  const now = Date.parse('2026-12-19T00:00:00Z')
+  const four = codeAt('2026-08-20T00:00:00Z'), fresh = codeAt('2026-12-10T00:00:00Z'), old = codeAt('2026-05-01T00:00:00Z')
+  assert.equal(shortcodePostedAt(four).toISOString().slice(0, 10), '2026-08-20')
+  const reels = [reel(four, 3500000), reel(fresh, 1200000), reel(old, 9000000)]
+  const providers = region => ({ json: async (_op, _p, input) => ({ accountType: 'individual_creator', accountTypeEvidence: [], ordinaryCreator: true, ordinaryCreatorEvidence: [],
+    productionLevel: 'personal', productionEvidence: [], monetizationEvidence: [], replicability: 80, replicabilityEvidence: [], category: '요리', region, regionEvidence: [], language: 'en',
+    reels: input.successReels.map(r => ({ shortcode: r.shortcode, faceVisibility: 'visible', captionKo: '' })) }) })
+  const readImage = async () => 'data:image/jpeg;base64,AA=='
+  const abroad = fakeDb()
+  await ingestAccount({ db: abroad, providers: providers('overseas'), readImage, now }, body(reels))
+  assert.deepEqual([...abroad.tables.creator_success_reels.keys()], [four], 'overseas: 3,000,000+ within 6 months only')
+  const home = fakeDb()
+  await ingestAccount({ db: home, providers: providers('domestic'), readImage, now }, body(reels))
+  assert.deepEqual([...home.tables.creator_success_reels.keys()], [fresh], 'domestic: 500,000+ within 3 months only')
+})
+
+test('the first page opens with recent 10,000,000+ overseas reels, most played first; the overseas list narrows by play steps', async () => {
+  const db = fakeDb()
+  const day = d => new Date(Date.now() - d * 86400000).toISOString()
+  const add = (shortcode, daysAgo, views, region, extra = {}) => db.tables.creator_success_reels.set(shortcode, { shortcode, visible: true, reference_fit: true, posted_at: day(daysAgo), analysis_status: 'ready', recommended: true, views, region, ...extra })
+  add('KoNew1', 1, 900000, 'domestic'); add('Big12', 100, 12000000, 'overseas'); add('Big30', 150, 30000000, 'overseas'); add('BigOld', 250, 50000000, 'overseas')
+  add('Mid4', 3, 4000000, 'overseas'); add('Mid6', 30, 6000000, 'overseas'); add('Small1', 2, 1000000, 'overseas')
+  const first = (await listSuccessReels(db, {})).reels.map(r => r.shortcode)
+  assert.deepEqual(first.slice(0, 2), ['Big30', 'Big12'], 'recent 10,000,000+ overseas reels lead')
+  assert.equal(new Set(first).size, 7, 'every reel is listed once')
+  const overseas = async minViews => (await listSuccessReels(db, { region: 'overseas', sort: 'views', ...(minViews ? { minViews } : {}) })).reels.map(r => r.shortcode)
+  assert.deepEqual(await overseas(), ['BigOld', 'Big30', 'Big12', 'Mid6', 'Mid4'], 'the overseas list starts at 3,000,000')
+  assert.deepEqual(await overseas('5000000'), ['BigOld', 'Big30', 'Big12', 'Mid6'])
+  assert.deepEqual(await overseas('10000000'), ['BigOld', 'Big30', 'Big12'])
+  assert.deepEqual(await overseas('123'), await overseas(), 'an unknown step falls back to 3,000,000')
+})
+
+test('the overseas collector searches one overseas seed per category, a different one each run, and marks itself running', async () => {
+  const db = fakeDb()
+  const store = new Map()
+  const redis = { set: async (k, v) => store.set(k, v), incr: async k => { store.set(k, (store.get(k) || 0) + 1); return store.get(k) }, expire: async () => 1 }
+  const now = Date.parse('2026-12-19T00:00:00Z')
+  const first = await overseasPlan(db, redis, now), second = await overseasPlan(db, redis, now)
+  assert.equal(first.role, 'overseas'); assert.ok(first.keywords.length >= 20 && first.keywords.every(k => k.region === 'overseas'))
+  assert.equal(new Set(first.keywords.map(k => k.category)).size, first.keywords.length, 'one seed per category')
+  assert.notDeepEqual(first.keywords.map(k => k.keyword), second.keywords.map(k => k.keyword), 'the next run of the day searches the other seeds')
+  assert.equal(store.get('creator:collector:overseas-seen'), '1')
 })

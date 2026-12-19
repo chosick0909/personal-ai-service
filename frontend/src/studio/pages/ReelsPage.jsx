@@ -8,6 +8,8 @@ const handle = reel => reel.username === 'recommended' ? '계정 확인 중' : `
 
 const FACE = [['any', '전체'], ['visible', '공개'], ['mixed', '일부'], ['hidden', '비공개']]
 const REGION = [['any', '전체'], ['domestic', '국내'], ['overseas', '해외']]
+// The overseas list starts at 3,000,000 plays (the overseas collection bar); a higher step narrows it.
+const OVERSEAS_VIEWS = [['3000000', '300만+'], ['5000000', '500만+'], ['10000000', '1000만+']]
 const SORT = [['latest', '최신순'], ['views', '조회수순'], ['popular', '인기순']]
 // A carousel shows no play count, so its second sort is by likes.
 const CAROUSEL_SORT = [['latest', '최신순'], ['views', '좋아요순'], ['popular', '인기순']]
@@ -132,7 +134,7 @@ function ReferenceGuide() {
 
 export default function ReelsPage() {
   const { go, analyze, tracking, categories } = useStudio()
-  const [filters, setFilters] = useState({ kind: 'reel', category: 'all', face: 'any', region: 'any', sort: '', q: '', recommended: false })
+  const [filters, setFilters] = useState({ kind: 'reel', category: 'all', face: 'any', region: 'any', minViews: '3000000', sort: '', q: '', recommended: false })
   const [draft, setDraft] = useState('')
   const [reels, setReels] = useState([])
   const [page, setPage] = useState(0)
@@ -147,6 +149,7 @@ export default function ReelsPage() {
     if (filters.category !== 'all') params.set('category', filters.category)
     if (filters.face !== 'any') params.set('face', filters.face)
     if (filters.region !== 'any') params.set('region', filters.region)
+    if (filters.region === 'overseas' && filters.kind !== 'carousel') params.set('minViews', filters.minViews)
     if (filters.q) params.set('q', filters.q)
     if (filters.recommended) params.set('recommended', '1')
     if (filters.kind === 'carousel') params.set('kind', 'carousel')
@@ -183,7 +186,8 @@ export default function ReelsPage() {
         <Segmented label="보기" options={[['all', '전체'], ['recommended', '추천만']]} value={filters.recommended ? 'recommended' : 'all'} onChange={v => change({ recommended: v === 'recommended' })} />
         <Segmented label="정렬" options={carousel ? CAROUSEL_SORT : SORT} value={filters.sort} onChange={sort => change({ sort: sort === filters.sort ? '' : sort })} />
         {!carousel && <Segmented label="얼굴" options={FACE} value={filters.face} onChange={face => change({ face })} />}
-        <Segmented label="지역" options={REGION} value={filters.region} onChange={region => change({ region })} />
+        <Segmented label="지역" options={REGION} value={filters.region} onChange={region => change({ region, minViews: '3000000' })} />
+        {!carousel && filters.region === 'overseas' && <Segmented label="조회수" options={OVERSEAS_VIEWS} value={filters.minViews} onChange={minViews => change({ minViews })} />}
       </div>
     </section>
     {error && <div className="st-error" role="alert">{error}</div>}

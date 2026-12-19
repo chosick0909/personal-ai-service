@@ -345,6 +345,31 @@ test('thumbnail copies are 훅ai\'s own copywriting from the topic: no reference
   assert.deepEqual(value.plan, { terms: [], purpose: '', reader: '퇴근 후 저녁이 급한 사람', promise: '5분 저녁 해결' })
 })
 
+test('with a reference whose cover picture has a title, thumbnail A follows that title\'s build and tone; a cover with nothing written, or A not written as one, follows principles', async () => {
+  const db = fakeDb()
+  // The first frame's subtitle (visualHook) is not the cover: only what the cover picture says counts.
+  const analysis = { hook: { category: '질문형', formula: 'f', coverFormula: '저는 [기간]동안 [도구]', visualHook: '화면 중앙에 "저는 1년동안 수건" 텍스트' }, structure: { steps: [] }, transcript: { korean: '저는 1년동안 수건 한 장으로' }, cover: { detectedText: ['신생아 역류로 소아 응급실 갔던 날'] } }
+  db.tables.creator_success_reels.set('Ref001', { shortcode: 'Ref001', username: 'baby', caption: '', views: 9, analysis, analysis_status: 'ready', category: '육아', visible: true })
+  db.tables.creator_success_reels.set('Ref002', { shortcode: 'Ref002', username: 'nocover', caption: '', views: 9, analysis: { ...analysis, cover: { detectedText: [] } }, analysis_status: 'ready', category: '육아', visible: true })
+  let seen = '', input = null, answer = null
+  const options = first => [{ label: first, text: 'a', why: 'w' }, { label: '손해 짚기', text: 'b', why: 'w' }, { label: '레퍼런스 커버 그대로', text: 'c', why: 'w' }]
+  const deps = { db, makeProviders: () => ({ json: async (_op, instructions, context) => { seen = instructions; input = context; return answer } }) }
+  const session = id => ({ id: 's11', user_id: 'u1', mode: 'single', sources: { hook: { kind: 'reel', id } }, brief: 'b', topic: { title: 't', facts: [], category: '육아', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, placeholders: [] })
+  answer = { questions: [], check: { referenceTraces: [], unprovidedFacts: [] }, plan: { reader: 'r', promise: 'p' }, options: options('레퍼런스 커버 그대로'), placeholders: [] }
+  const { value } = await generateStage(deps, session('Ref001'), 'thumbnail')
+  assert.deepEqual(input.sources, {}, 'the rest of the reference stays out of the cover stage')
+  assert.deepEqual(input.referenceCover, { from: '@baby', texts: ['신생아 역류로 소아 응급실 갔던 날'] })
+  assert.match(seen, /1안은 '레퍼런스 커버 그대로'/); assert.match(seen, /짜임과 말맛/)
+  assert.deepEqual(value.options.map(o => o.label), ['레퍼런스 커버 그대로', '손해 짚기', ''])
+  assert.equal(value.options[0].reference, true); assert.ok(value.options[0].hint)
+  // The cover's words were only a sign or a price tag: 훅ai wrote A by a principle, and it keeps that name.
+  answer = { ...answer, options: options('결과 약속') }
+  assert.deepEqual((await generateStage(deps, session('Ref001'), 'thumbnail')).value.options.map(o => o.label), ['결과 약속', '손해 짚기', ''])
+  const plain = await generateStage(deps, session('Ref002'), 'thumbnail')
+  assert.equal(input.referenceCover, undefined, 'a cover with nothing written has nothing for A to follow')
+  assert.deepEqual(plain.value.options.map(o => o.label), ['결과 약속', '손해 짚기', ''])
+})
+
 test('a draft whose self-check finds reference traces or unprovided facts is rewritten once', async () => {
   const db = fakeDb()
   const session = { id: 's10', user_id: 'u1', mode: 'single', sources: {}, brief: '소재', topic: { title: '소재', facts: [], category: '기타', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true }, placeholders: [] }

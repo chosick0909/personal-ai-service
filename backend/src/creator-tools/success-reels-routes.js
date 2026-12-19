@@ -9,7 +9,7 @@ import { createProviders } from './providers.js'
 import { readPublicImage } from './network.js'
 import { ingestAccount, listSuccessReels, reelsMissingCaptions, storeReelCaptions, classifyReelCategories, reelsNeedingCategory } from './success-reels.js'
 import { requestReelAnalysis, requestReelPlan, reelDetail, reelVideoUrl, reelActivity, canOpenReel } from './success-reel-analysis.js'
-import { keywordsForDay, keywordsForCatchUp, SUCCESS_REEL_KEYWORDS } from './success-reels-keywords.js'
+import { keywordsForDay, keywordsForCatchUp, overseasKeywords, SUCCESS_REEL_KEYWORDS } from './success-reels-keywords.js'
 import { markCollectorSeen, lookupResult, lookupError, youtubeLookupResult } from './instagram-lookup.js'
 import { isYoutubeShortcode, youtubeVideoPath } from './youtube.js'
 import { keepCarouselSlides } from './success-carousel-analysis.js'
@@ -24,13 +24,30 @@ export function successReelsEnabled(userId, env = process.env) {
   return String(env.CREATOR_SUCCESS_REELS_USER_IDS || '').split(',').map(id => id.trim()).filter(Boolean).includes(userId)
 }
 
-// The Mac mini collector holds one random token; the server keeps only its SHA-256.
+// Each collector (the Mac mini, the Mac Studio) holds its own random token; the server keeps only their SHA-256s,
+// comma-separated.
 export function ingestTokenValid(header, env = process.env) {
-  const expected = String(env.CREATOR_REELS_INGEST_TOKEN_SHA256 || '').trim().toLowerCase()
+  const expected = String(env.CREATOR_REELS_INGEST_TOKEN_SHA256 || '').split(',').map(v => v.trim().toLowerCase()).filter(v => /^[0-9a-f]{64}$/.test(v))
   const token = /^Bearer (\S{32,200})$/.exec(header || '')?.[1]
-  if (!/^[0-9a-f]{64}$/.test(expected) || !token) return false
+  if (!expected.length || !token) return false
   const actual = createHash('sha256').update(token).digest()
-  return timingSafeEqual(actual, Buffer.from(expected, 'hex'))
+  return expected.map(hash => timingSafeEqual(actual, Buffer.from(hash, 'hex'))).some(Boolean)
+}
+
+// The overseas collector's day plan: overseas seeds only, its weekly revisits of approved overseas accounts first.
+const OVERSEAS_SEEN = 'creator:collector:overseas-seen'
+export async function overseasPlan(db, redis, now = Date.now()) {
+  const day = Math.floor((now + 9 * 3600000) / 86400000)
+  await redis.set(OVERSEAS_SEEN, '1', 'EX', 2 * 86400).catch(() => {})
+  const round = Math.max(0, (Number(await redis.incr(`creator:collector:overseas-round:${day}`).catch(() => 1)) || 1) - 1)
+  await redis.expire(`creator:collector:overseas-round:${day}`, 2 * 86400).catch(() => {})
+  const maxAccounts = Math.min(150, Math.max(1, Number(process.env.CREATOR_REELS_OVERSEAS_ACCOUNTS_PER_RUN) || 60))
+  const weekAgo = new Date(now - 7 * 86400000).toISOString()
+  const recent = await query(db.from('creator_reel_accounts').select('username').gt('last_seen_at', weekAgo).limit(5000))
+  const recheck = await query(db.from('creator_reel_accounts').select('username').eq('eligible', true).eq('review->>region', 'overseas')
+    .lte('last_seen_at', weekAgo).order('last_seen_at', { ascending: true }).limit(Math.ceil(maxAccounts / 3)))
+  return { day, round, role: 'overseas', keywords: overseasKeywords(day, round), maxAccounts, skipAccounts: recent.map(row => row.username),
+    recheckAccounts: recheck.map(row => row.username), continue: true, missingCaptions: [] }
 }
 
 let redis
@@ -75,7 +92,8 @@ export function createReelIngestRouter() {
     await query(db.from('creator_instagram_lookups').update({ ...patch, finished_at: new Date().toISOString() }).eq('id', id).eq('status', 'claimed'))
     res.json({ ok: true })
   }))
-  router.get('/success-reels/plan', asyncHandler(async (_req, res) => {
+  router.get('/success-reels/plan', asyncHandler(async (req, res) => {
+    if (req.query.role === 'overseas') return res.json(await overseasPlan(database(), sharedRedis()))
     // Days roll over at midnight KST so the 03:30 run always starts a new rotation.
     const day = Math.floor((Date.now() + 9 * 3600000) / 86400000)
     const maxAccounts = Math.min(150, Math.max(1, Number(process.env.CREATOR_REELS_ACCOUNTS_PER_DAY) || 80))
@@ -98,7 +116,9 @@ export function createReelIngestRouter() {
     const counts = Object.fromEntries(SUCCESS_REEL_KEYWORDS.map(k => [k.category, 0]))
     for (const row of listed) if (row.category in counts) counts[row.category] += 1
     const short = Object.entries(counts).filter(([, n]) => n < target).map(([category]) => category)
-    const keywords = pending.length >= 20 ? [] : short.length ? keywordsForCatchUp(day, short) : keywordsForDay(day)
+    // While the overseas collector is running, this one leaves the overseas seeds to it.
+    const overseasElsewhere = Boolean(await sharedRedis().get(OVERSEAS_SEEN).catch(() => null))
+    const keywords = (pending.length >= 20 ? [] : short.length ? keywordsForCatchUp(day, short) : keywordsForDay(day)).filter(k => !overseasElsewhere || k.region !== 'overseas')
     const boosted = pending.length ? visitCap : short.length ? Math.min(400, Math.max(maxAccounts, 80 + 20 * short.length)) : maxAccounts
     res.json({ day, keywords, maxAccounts: boosted, skipAccounts: [...recentNames], recheckAccounts, catalogPending: pending.length,
       continue: pending.length > 0 || short.length > 0, target, short: short.map(category => ({ category, count: counts[category] })),

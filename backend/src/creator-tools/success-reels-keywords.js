@@ -45,3 +45,9 @@ export function keywordsForCatchUp(day, shortCategories) {
     return [...rotate(domestic).map(keyword => ({ category, keyword, region: 'domestic' })), ...rotate(overseas).map(keyword => ({ category, keyword, region: 'overseas' }))]
   })
 }
+
+// The overseas collector (Mac Studio, 2026-12-19): one overseas seed of every category per run, a different one each run
+// of the day, so repeated runs do not search the same words again.
+export function overseasKeywords(day, round = 0) {
+  return SUCCESS_REEL_KEYWORDS.map(({ category, overseas }) => ({ category, keyword: overseas[(day + round) % overseas.length], region: 'overseas' }))
+}

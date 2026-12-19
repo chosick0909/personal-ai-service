@@ -21,6 +21,8 @@ const obj = properties => ({ type: 'object', additionalProperties: false, requir
 const arr = items => ({ type: 'array', items })
 // A quote the model escaped with a backslash is shown as the plain quote.
 const clean = (value, max) => typeof value === 'string' ? value.normalize('NFC').replace(/\\(['"])/g, '$1').replace(/[ \t]+/g, ' ').trim().slice(0, max) : ''
+// The cover version that follows the reference's cover title (see referenceCover).
+export const REFERENCE_COVER = '레퍼런스 커버 그대로'
 const list = (value, max, count) => Array.isArray(value) ? value.map(v => clean(v, max)).filter(Boolean).slice(0, count) : []
 // A suggested answer is sent as the student's own message when pressed, so it is kept whole or left out, never cut mid-sentence.
 const chipList = (value, count) => (Array.isArray(value) ? value : []).map(v => clean(v, 1000)).filter(c => c && c.length <= 160).slice(0, count)
@@ -50,7 +52,7 @@ export async function resolveSources(db, userId, sources = {}) {
     const source = sources?.[slot]
     if (!source?.kind || !source?.id) continue
     if (source.kind === 'reel') {
-      const reel = await query(db.from('creator_success_reels').select('shortcode,username,caption,views,analysis,analysis_status,category,visible,owner_user_id,source').eq('shortcode', source.id).maybeSingle())
+      const reel = await query(db.from('creator_success_reels').select('shortcode,username,caption,views,analysis,analysis_status,category,visible,owner_user_id,source,cover_title').eq('shortcode', source.id).maybeSingle())
       if (!(await canOpenReel(db, reel, userId))) fail('SOURCE_NOT_FOUND', '레퍼런스를 찾을 수 없어요.', 404)
       if (reel.analysis_status !== 'ready') fail('SOURCE_NOT_READY', '아직 분석이 끝나지 않은 레퍼런스가 있어요.', 409)
       // A carousel's analysis has no script or filming to follow; planning from one is not open yet.
@@ -74,7 +76,11 @@ export async function resolveSources(db, userId, sources = {}) {
       // Where the student can watch it again: the Instagram post, except for a video file or script they uploaded themselves.
       const upload = String(reel.source || '').startsWith('upload') && reel.source !== 'upload-link'
       resolved[slot] = { kind: 'reel', id: reel.shortcode, label: `@${reel.username}`, category: reel.category, excerpt, topic: a.overview?.topic, permalink: upload ? null : `https://www.instagram.com/reel/${reel.shortcode}/`,
-        lines: script.split(/\n+/).map(line => line.trim()).filter(Boolean).slice(0, 60) }
+        lines: script.split(/\n+/).map(line => line.trim()).filter(Boolean).slice(0, 60),
+        // What the reference's cover picture says, for the cover stage alone (version A there follows it): never in a slot's
+        // excerpt.  Read from the cover picture itself (analysis.cover), not from the video's first frame (hook.visualHook,
+        // hook.coverFormula), which is often the first spoken line's subtitle on a cover that carries no title at all.
+        cover: { title: clean(reel.cover_title, 80) || undefined, texts: (Array.isArray(a.cover?.detectedText) ? a.cover.detectedText : []).map(t => clean(t, 80)).filter(Boolean).slice(0, 4) } }
     } else if (source.kind === 'formula') {
       const row = await query(db.from('studio_formulas').select('id,kind,title,spec').eq('id', source.id).eq('user_id', userId).maybeSingle())
       if (!row) fail('SOURCE_NOT_FOUND', '저장한 공식을 찾을 수 없어요.', 404)
@@ -345,7 +351,7 @@ const referenceFlowSchema = obj({ questions, check, segments: arr(obj({ lines: a
 // One version written apart: nothing reads a check of it (it is written once), and it does not ask.
 const oneVersionSchema = obj({ options: arr(obj({ label: str, why: str, lines: arr(scriptLine) })), placeholders: arr(str) })
 const stageSchemas = {
-  thumbnail: obj({ questions, plan: obj({ terms: arr(obj({ word: str, meaning: str })), purpose: str, reader: str, promise: str, quotes: arr(str) }), check, options: arr(obj({ label: { type: 'string', enum: COVER_PRINCIPLE_NAMES }, text: str, why: str })), placeholders: arr(str) }),
+  thumbnail: obj({ questions, plan: obj({ terms: arr(obj({ word: str, meaning: str })), purpose: str, reader: str, promise: str, quotes: arr(str) }), check, options: arr(obj({ label: { type: 'string', enum: [REFERENCE_COVER, ...COVER_PRINCIPLE_NAMES] }, text: str, why: str })), placeholders: arr(str) }),
   script: obj({ questions, check, options: arr(obj({ label: str, why: str, lines: arr(scriptLine) })), placeholders: arr(str) }),
   filming: obj({ questions, storyboard: arr(obj({ scene: num, seconds: num, shot: str, action: str, onScreen: str, spoken: str })), location: str, props: arr(str), camera: str, lighting: str, editing: str,
     editingPlan: obj({ subtitleStyle: str, cuts: str, transitions: str, effects: str, sound: str, checklist: arr(str) }), checklist: arr(str), placeholders: arr(str) }),
@@ -469,11 +475,11 @@ ${ONE_REVIEW}`
 
 const stagePrompts = {
   // Covers are 훅ai's own copywriting from the student's topic; references are not sent to this stage.
-  thumbnail: `${ASK_RULE}\n'썸네일 카피' 단계입니다. 릴스 커버에 크게 넣을 제목 3안을 훅ai가 직접 제안합니다. 레퍼런스는 이 단계에 쓰지 않습니다. 근거는 brief·topic·answers·attachments에 적힌 주제와 사실, 그리고 research(훅ai가 출처와 함께 조사한 대상의 사실과 시청자가 궁금해하는 점)입니다.
+  thumbnail: `${ASK_RULE}\n'썸네일 카피' 단계입니다. 릴스 커버에 크게 넣을 제목 3안을 훅ai가 직접 제안합니다. 레퍼런스는 referenceCover가 있을 때 1안에만 씁니다(2번). 근거는 brief·topic·answers·attachments에 적힌 주제와 사실, 그리고 research(훅ai가 출처와 함께 조사한 대상의 사실과 시청자가 궁금해하는 점)입니다.
 1. plan을 먼저 채웁니다. terms: brief·답변의 핵심 단어(소재, 하려는 일)를 원문 그대로 word에 적고, meaning에 그 단어의 사전적인 뜻을 풀어 씁니다(외래어·줄임말은 원래 말의 뜻으로). meaning은 단어를 바르게 읽기 위한 것이고, 제목에는 풀어 쓴 뜻이 아니라 수강생이 쓴 원래 표현을 그대로 씁니다. purpose: terms의 뜻만으로 이 영상이 '누가 무엇을 하려는 영상인지' 한 문장. 이후 reader·promise·제목은 모두 purpose에서 출발하고, terms의 뜻에 없는 사건이나 상황을 새로 만들지 않습니다. purpose는 수강생이 하려는 일(소개·추천·후기 등)이고, promise는 시청자가 이 영상을 보고 얻는 것입니다. promise는 수강생이 정한 주제(topic.title·brief·corrections)가 시청자에게 주는 것을 그 주제의 범위 그대로 정하고, '소개한다'처럼 수강생의 목적을 그대로 약속으로 쓰지 않습니다. research.facts(이 대상이 시청자에게 실제로 해 주는 일)와 research.viewerQuestions(시청자가 알고 싶은 것)는 그 약속을 구체적으로 만드는 재료입니다. 주제의 답이 되지 않는 research 내용은 쓰지 않고, research의 한 가지 사실로 주제를 다른 이야기로 바꾸지 않습니다. 주제의 답 가운데 이 시청자가 가장 탐내거나 놀랄 구체적인 것을 제목의 얼굴로 앞세우는 것은 주제를 바꾸는 것이 아닙니다: 영상은 그대로 주제 전체를 다룹니다. quotes: 이번 커버들이 기대는 brief·답변·첨부·research의 구절을 한 글자도 바꾸지 않고 그대로 옮겨 적습니다(바꿔 쓰거나 요약하지 않음). reader: 이 커버를 보고 멈춰야 할 사람과 그 사람이 지금 처한 상황 한 줄. promise: 이 영상을 끝까지 보면 그 사람이 얻는 것 한 가지(한 영상에 약속 하나). reader와 promise, 그리고 모든 제목은 quotes에 적은 구절로 뒷받침되는 내용만 담습니다.
 successCovers는 실제로 조회수가 크게 나온 커버 문구들입니다. 각 문구가 어떤 원칙으로 먹혔는지(길이, 말투, 구어 표현, 숫자·장소·대상의 쓰임) 읽어 이번 커버의 감각을 맞춥니다. 그 문구의 단어·소재·문장 틀은 가져오지 않습니다.
 coverLessons는 훅ai가 분야와 상관없이 성공 릴스의 커버를 매일 공부해 쌓은 교훈입니다(lessons: 원칙이 실제로 쓰이는 방식과 이유, form: 성공한 커버의 겉모양). 원칙을 고르고 다듬는 근거로 쓰되, 이번 주제와 수강생이 쓴 말이 먼저입니다.
-2. 아래 커버 카피 원칙 중 이 주제·이 사람에게 가장 잘 맞는 서로 다른 3개를 골라 한 안에 하나씩 적용합니다. 화자 본인의 것(겪은 일·결과·받은 반응·들은 말)을 재료로 요구하는 원칙은 그 재료가 brief·답변·첨부에 있을 때만 고릅니다: research에서 본 다른 사람들의 경험과 후기는 화자의 것이 아닙니다. label에는 고른 원칙 이름을 씁니다. 세 안 모두 같은 promise를 다른 방식으로 겨눕니다.
+2. referenceCover가 있으면 1안은 '${REFERENCE_COVER}'입니다(label도 그대로). 수강생이 고른 레퍼런스의 커버 제목을 벤치마킹합니다. texts는 그 레퍼런스의 커버 사진에 적힌 글자를 읽은 것이고(title이 있으면 그것이 커버 제목), 그중 영상 제목으로 크게 얹은 글이 따라 쓸 커버 제목입니다. 간판·상표·가격표처럼 화면 속 물건에 원래 적힌 글자는 제목이 아닙니다. texts에 제목으로 얹은 글이 없으면 1안도 아래 원칙으로 쓰고 label에 그 원칙 이름을 씁니다. 그대로 두는 것은 그 글의 짜임과 말맛입니다: 문장의 종류(묻는 말, 단정, 부르는 말, 감탄), 말이 놓이는 순서(무엇을 앞에 두고 무엇으로 끝맺는지), 길이와 끊는 호흡, 숫자·대조·등식·되풀이 같은 말의 장치, 말끝의 느낌과 시청자를 부르는 방식. 바꾸는 것은 그 짜임에 담긴 내용(대상, 사실, 수치, 상황)이고, purpose와 promise에서 나온 이번 주제의 것으로 채웁니다. 두 커버를 나란히 보면 같은 말투와 생김새로 다른 영상을 약속하는 것처럼 보여야 합니다. 글의 뼈대를 이루는 말(말끝, 이음말, 틀)은 그대로 써도 되지만, 레퍼런스의 소재·사실에만 맞는 내용 단어는 가져오지 않습니다. 레퍼런스 글이 다른 나라 말이면 그 짜임과 말맛을 한국어로 살립니다. 3번의 근거·사실 기준은 1안에도 똑같이 적용합니다. 이때 2안과 3안은 아래 커버 카피 원칙 중 서로 다른 2개로 씁니다. referenceCover가 없으면 아래 커버 카피 원칙 중 이 주제·이 사람에게 가장 잘 맞는 서로 다른 3개를 골라 한 안에 하나씩 적용합니다. 화자 본인의 것(겪은 일·결과·받은 반응·들은 말)을 재료로 요구하는 원칙은 그 재료가 brief·답변·첨부에 있을 때만 고릅니다: research에서 본 다른 사람들의 경험과 후기는 화자의 것이 아닙니다. 원칙으로 쓴 안의 label에는 고른 원칙 이름을 씁니다. 세 안 모두 같은 promise를 다른 방식으로 겨눕니다.
 ${COVER_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 3. 쓰는 기준: 커버의 질은 넘기던 사람이 이 한 줄에서 멈추는가와 볼 만한 영상이라고 믿는가로 판단합니다. 제목마다 이 시청자가 얻는 것·잃는 것·알고 싶은 것 가운데 하나가 그 자체로 드러나야 하고, 그것이 이 시청자에게 크고 구체적일수록 멈춥니다. 내용을 어디서 봤는지, 남들이 그렇게 말한다는 것은 멈출 이유가 되지 못하므로 제목에 쓰지 않고 그 내용 자체를 내겁니다. 각 20자 안팎의 한 구절. 판매자·제품 자랑이 아니라 시청자가 얻는 것으로. 단어를 쉼표로 늘어놓지 않고 말이 되게 잇습니다. 무엇이·얼마나·어떻게가 빠진 막연한 결과 표현이나 어디에나 붙는 유행어로 때우지 않고, 이 주제에서만 나올 수 있는 구체적인 말을 씁니다. 숫자·기간·가격·할인·한정·성분·사용법 같은 사실은 brief나 research(훅ai가 출처와 함께 조사한 사실)에 있을 때만. research의 구체적인 사실(무엇을 어떻게 해 주는지, 시청자가 궁금해하는 점)은 막연한 말 대신 쓸 재료입니다.
 4. 다 쓰고 점검합니다. 넘기던 사람이 이 제목 하나만 보고 멈출 이유가 있는가: 얻는 것·잃는 것·알고 싶은 것이 흐릿하거나 누구나 예상하는 말에 그쳤으면, brief·research에서 이 시청자가 가장 탐내거나 놀랄 구체적인 사실로 그 약속을 다시 내겁니다. 소리 내 읽었을 때 걸리는 데가 없는가. 같은 분야의 다른 계정이 그대로 가져다 써도 말이 되는 일반론이면 이 주제의 구체적인 사실·장면으로 다시 씁니다. 각 제목이 내건 것이 수강생의 주제가 약속한 것의 답인지(주제의 답이 아닌 research의 사실을 내걸어 다른 이야기가 되지 않았는지), 각 제목이 말하는 상황·사건이 purpose와 같은 일을 말하는지, quotes의 구절이 brief·답변·첨부·research에 그 단어, 그 뜻 그대로 있는지 하나씩 대조합니다. 주어지지 않은 사실이나 원문을 다르게 읽은 내용이 들어갔으면 check.unprovidedFacts에 적습니다.
@@ -526,6 +532,16 @@ export function ungroundedQuotes(session, quotes) {
     return false
   }
   return (Array.isArray(quotes) ? quotes : []).map(q => String(q || '').trim()).filter(q => q && !grounded(q)).slice(0, 4)
+}
+
+// The cover version A follows (지영, 2026-12-19: 썸네일도 A안은 레퍼런스의 구조와 말맛): what is written on the cover
+// picture of the reel chosen for the first line, else the one chosen for the structure.  None when nothing is written there.
+export function referenceCover(resolved) {
+  for (const slot of ['hook', 'structure']) {
+    const s = resolved?.[slot], c = s?.kind === 'reel' ? s.cover : null
+    if (c && (c.title || c.texts?.length)) return { from: s.label, ...(c.title ? { title: c.title } : {}), texts: c.texts || [] }
+  }
+  return null
 }
 
 // Cover titles that came with 추천 reels (proven covers), same field first, as worked examples for the thumbnail stage.
@@ -669,15 +685,17 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
   const format = formatOf(session)
   if (format) return format.generate(deps, session, stage, { asking: mayAsk(session) })
   note('writing')
-  const resolved = stage === 'thumbnail' ? {} : await resolveSources(deps.db, session.user_id, session.sources)
+  // The cover stage reads a reference for version A's cover title alone; a reference it cannot open leaves it without one.
+  const resolved = stage === 'thumbnail' ? await resolveSources(deps.db, session.user_id, session.sources).catch(() => ({})) : await resolveSources(deps.db, session.user_id, session.sources)
   // A script from a reference reel takes several calls (A, its checks and rewrites, alongside B and C).
   const providers = deps.makeProviders(planWait(session.user_id, 600000), session.user_id)
   // The script writes its own first line, so a first line from an earlier draft is not handed back to it.
   const knowledge = { ...(await knowledgeFor(deps.db, session)), ...(stage === 'script' ? { hook: null } : {}) }
   // The 공식 사전 is the same for every student, so it travels apart from the plan's own context (see providers.json).
   const shared = stage === 'script' ? { provenFormulas: await provenFormulas(deps.db), storyTemplates: storyTemplates() } : null
-  const read = s => { const c = sessionContext(s, resolved, knowledge); return stage === 'script' ? { ...c, research: citable(c.research) } : c }
-  const context = stage === 'thumbnail' ? { ...read(session), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db) } : read(session)
+  const read = s => { const c = sessionContext(s, stage === 'thumbnail' ? {} : resolved, knowledge); return stage === 'script' ? { ...c, research: citable(c.research) } : c }
+  const cover = stage === 'thumbnail' ? referenceCover(resolved) : null
+  const context = stage === 'thumbnail' ? { ...read(session), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db), ...(cover ? { referenceCover: cover } : {}) } : read(session)
   const asking = mayAsk(session)
   // 먼저 된 안부터: a script version is shown to the waiting student as soon as it is written (checked: false, its read
   // still to come) and again when it is final. Showing never fails the stage.
@@ -843,7 +861,9 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
   const placeholders = list(raw.placeholders, 120, 12)
   if (stage === 'thumbnail') {
     // Each cover names the copy principle it uses; the hint tells a first-time student what that principle does.
+    // With a reference cover, A is the version that follows it.
     const options = (Array.isArray(raw.options) ? raw.options : []).map(o => { const label = COVER_PRINCIPLE_NAMES.includes(o.label) ? o.label : ''; return { text: clean(o.text, 40), why: clean(o.why, 200), label, hint: coverHint(label) } }).filter(o => o.text).slice(0, 3)
+      .map((o, i) => cover && i === 0 && raw.options[0]?.label === REFERENCE_COVER ? { ...o, label: REFERENCE_COVER, hint: '고른 레퍼런스 커버의 짜임과 말맛은 그대로 두고 내용만 이번 주제로 바꿨어요', reference: true } : o)
     if (!options.length) fail('STAGE_EMPTY', '썸네일 카피를 만들지 못했어요. 다시 시도해주세요.', 422)
     const terms = (Array.isArray(raw.plan?.terms) ? raw.plan.terms : []).map(t => ({ word: clean(t?.word, 40), meaning: clean(t?.meaning, 120) })).filter(t => t.word && t.meaning).slice(0, 8)
     return { value: { options, chosen: 0, custom: null, plan: raw.plan ? { terms, purpose: clean(raw.plan.purpose, 200), reader: clean(raw.plan.reader, 200), promise: clean(raw.plan.promise, 200) } : null }, placeholders }

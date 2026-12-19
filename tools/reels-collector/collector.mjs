@@ -332,8 +332,12 @@ async function serve() {
   const context = await openBrowser()
   // If the Chrome window is closed, every lookup after it would fail; launchd starts the collector again with a new window.
   context.on('close', () => { void log('수집 전용 크롬 창이 닫혀 수집기를 다시 시작합니다').finally(() => process.exit(1)) })
-  await log('인스타 조회 대기 시작')
-  ;(async () => { for (;;) { await serveLookups(config, context); await sleep(1500) } })()
+  // The overseas collector (Mac Studio) only collects; students' links are read by the Mac mini.
+  if (config.role === 'overseas') await log('해외 수집 전용으로 시작')
+  else {
+    await log('인스타 조회 대기 시작')
+    ;(async () => { for (;;) { await serveLookups(config, context); await sleep(1500) } })()
+  }
   for (;;) {
     const now = new Date(), day = now.toLocaleDateString('sv-SE')
     const last = await readFile(LAST_COLLECT(), 'utf8').catch(() => '')
@@ -350,6 +354,11 @@ async function serve() {
 // ---------- Daily collection ----------
 const MIN_VIEWS = 500000
 const MAX_AGE_DAYS = 90
+// Overseas reels count from 3,000,000 plays within 6 months (2026-12-19); the server keeps each reel by its account's region.
+const OVERSEAS_MIN_VIEWS = 3000000
+const OVERSEAS_MAX_AGE_DAYS = 180
+const hitOf = reel => { const at = postedAt(reel.shortcode)?.getTime() || 0
+  return (reel.views >= MIN_VIEWS && at >= Date.now() - MAX_AGE_DAYS * 86400000) || (reel.views >= OVERSEAS_MIN_VIEWS && at >= Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000) }
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 // Instagram media ids embed the upload time, so no extra page is opened for dates.
 function postedAt(code) {
@@ -445,9 +454,9 @@ async function collect(dry, dryKeywords, shared = null) {
   if (!dry && !config?.server) throw new Error('config.json이 없습니다. 설치 안내를 확인하세요.')
   const plan = dry
     ? { keywords: (dryKeywords.length ? dryKeywords : ['피부관리', 'skincare routine']).map(keyword => ({ keyword, region: /[가-힣]/.test(keyword) ? 'domestic' : 'overseas' })), maxAccounts: 5, skipAccounts: [] }
-    : await api(config, 'GET', '/success-reels/plan')
+    : await api(config, 'GET', `/success-reels/plan${config.role === 'overseas' ? '?role=overseas' : ''}`)
   const run = dry ? null : await api(config, 'POST', '/success-reels/runs')
-  const stats = { keywords: 0, accounts: 0, qualified: 0, saved: 0, eligible: 0, errors: 0, captions: 0 }
+  const stats = { keywords: 0, accounts: 0, qualified: 0, saved: 0, eligible: 0, errors: 0, captions: 0, noProfile: 0, role: plan.role || 'all' }
   const skip = new Set(plan.skipAccounts)
   const context = shared || await openBrowser()
   const page = context.pages()[0] || await context.newPage()
@@ -472,8 +481,8 @@ async function collect(dry, dryKeywords, shared = null) {
     for (let i = 0; i < scrolls && keepScrolling(bodies); i += 1) { await page.mouse.wheel(0, 2200); await collectPause(3000, 5000) }
     return bodies
   }
-  const cutoff = new Date(Date.now() - MAX_AGE_DAYS * 86400000)
-  // Keep loading a reels tab until the oldest reel seen is older than 3 months.
+  const cutoff = new Date(Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000)
+  // Keep loading a reels tab until the oldest reel seen is older than 6 months (the overseas window).
   const reachesCutoff = captured => {
     const media = new Map()
     captured.forEach(body => collectMedia(body, media))
@@ -536,10 +545,14 @@ async function collect(dry, dryKeywords, shared = null) {
         const media = new Map()
         let profile = null
         for (const body of captured) { collectMedia(body, media); profile ||= findProfile(body, username) }
-        if (!profile || profile.is_private) { await log(`@${username}: 프로필 없음 또는 비공개, 건너뜀`); continue }
+        if (!profile || profile.is_private) {
+          stats.noProfile += 1
+          // What the page held, for the first few: a page that stopped giving profiles (2026-12-15~) must be seen to be fixed.
+          const hint = stats.noProfile <= 3 ? ` [주소 ${page.url().replace(/\?.*$/, '')}, 받은 응답 ${captured.length}개, 릴스 ${media.size}개, 아이디 보임 ${captured.some(b => JSON.stringify(b).includes(`"${username}"`))}]` : ''
+          await log(`@${username}: ${profile ? '비공개' : '프로필 없음'}, 건너뜀${hint}`); continue }
         const reels = [...media.values()].filter(item => (!item.owner || item.owner.toLowerCase() === username) && item.clip && item.views)
           .slice(0, 120).map(({ code, views, likes, comments, caption, audio, thumbnailUrl, videoUrl }) => ({ shortcode: code, views, likes, comments, caption, audio, thumbnailUrl, videoUrl }))
-        const hits = reels.filter(r => r.views >= MIN_VIEWS && postedAt(r.shortcode) >= new Date(Date.now() - MAX_AGE_DAYS * 86400000))
+        const hits = reels.filter(hitOf)
         for (const hit of hits) {
           if (hit.caption && hit.videoUrl) continue
           try { const read = await readReel(hit.shortcode); hit.caption = hit.caption || read.caption; hit.videoUrl = hit.videoUrl || read.videoUrl } catch (error) { if (error.blocked) throw error }

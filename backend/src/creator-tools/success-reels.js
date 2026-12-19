@@ -23,6 +23,15 @@ export const withFit = verdict => verdict && VIEWS_SOURCES.includes(verdict.view
 // from individual creators whose production is reproducible at home. Domestic and overseas.
 export const SUCCESS_REEL_MIN_VIEWS = 500000
 export const SUCCESS_REEL_MAX_AGE_DAYS = 90
+// Overseas reels have their own bar (대표님 via 지영, 2026-12-19): 3,000,000+ plays within the last 6 months.  Korean hits
+// are often remade from overseas ones, so the big recent overseas reels are the references most worth having.
+export const OVERSEAS_MIN_VIEWS = 3000000
+export const OVERSEAS_MAX_AGE_DAYS = 180
+// The play bars a student can narrow the overseas list to; 10,000,000+ recent overseas reels lead the first page.
+export const OVERSEAS_VIEW_STEPS = [3000000, 5000000, 10000000]
+export const meetsBar = (reel, region, now = Date.now()) => region === 'overseas'
+  ? reel.views >= OVERSEAS_MIN_VIEWS && Date.parse(reel.postedAt) >= now - OVERSEAS_MAX_AGE_DAYS * DAY
+  : reel.views >= SUCCESS_REEL_MIN_VIEWS && Date.parse(reel.postedAt) >= now - SUCCESS_REEL_MAX_AGE_DAYS * DAY
 export const SUCCESS_REEL_REVIEW_VERSION = 2
 export const SUCCESS_REEL_REVIEW_DAYS = 30
 // Accounts this large are celebrities or media, never reproducible ordinary creators.
@@ -82,9 +91,10 @@ export function normalizeIngest(body, now = Date.now()) {
   }
 }
 
+// Before the review tells where the account is from, a reel qualifies by either bar; the review's region then keeps only
+// the reels that meet that region's own bar (ingestAccount).
 export function qualifyingReels(reels, now = Date.now()) {
-  return reels.filter(reel => reel.views >= SUCCESS_REEL_MIN_VIEWS
-    && Date.parse(reel.postedAt) >= now - SUCCESS_REEL_MAX_AGE_DAYS * DAY)
+  return reels.filter(reel => meetsBar(reel, 'domestic', now) || meetsBar(reel, 'overseas', now))
 }
 
 export const successReelReviewPrompt = `인스타그램 공개 계정과 그 계정의 터진 릴스를 심사하세요. 제공된 공개 프로필·캡션·이미지에만 근거하고 추측하지 마세요. 국내·해외 계정 모두 대상입니다.
@@ -172,6 +182,7 @@ export async function ingestAccount(deps, body) {
 
   let saved = 0
   for (const reel of qualified) {
+    if (!meetsBar(reel, review.region === 'overseas' ? 'overseas' : 'domestic', now)) continue
     const judged = withFit(review.reels?.find(r => r.shortcode === reel.shortcode))
     const current = await query(db.from('creator_success_reels').select('thumbnail_path,visible,analysis_status,caption,reference_fit').eq('shortcode', reel.shortcode).maybeSingle())
     // A reel a student saved or analyzed stays listed even if its account is later rejected.
@@ -322,6 +333,7 @@ export async function reelsMissingCaptions(db, limit = 40, redis = null) {
 }
 
 const LIST_SORTS = { latest: 'posted_at', views: 'views', popular: 'analysis_requests' }
+const overseasStep = value => OVERSEAS_VIEW_STEPS.includes(Number(value)) ? Number(value) : OVERSEAS_MIN_VIEWS
 // Free-text search over stored fields only. Characters that carry meaning in a
 // PostgREST filter (commas, parentheses, wildcards, quotes, backslashes) are dropped.
 export function searchTerm(value) {
@@ -347,6 +359,8 @@ export async function listSuccessReels(db, filters = {}, userId = null) {
     if (SUCCESS_REEL_CATEGORIES.includes(filters.category)) request = request.eq('category', filters.category)
     if (['visible', 'hidden', 'mixed'].includes(filters.face)) request = request.eq('face_visibility', filters.face)
     if (['domestic', 'overseas'].includes(filters.region)) request = request.eq('region', filters.region)
+    // The overseas list shows the overseas bar and up: 3,000,000+ unless a higher step is chosen.
+    if (filters.region === 'overseas' && !carousel) request = request.gte('views', overseasStep(filters.minViews))
     return request
   }
   const COLUMNS = 'shortcode,username,views,likes,comments,posted_at,caption,caption_ko,language,region,audio,category,face_visibility,thumbnail_path,analysis_status,analysis_requests,recommended,slideCount:analysis->>slideCount'
@@ -383,18 +397,23 @@ export async function listSuccessReels(db, filters = {}, userId = null) {
     const notRecommended = r => r.or('recommended.is.null,recommended.eq.false')
     const cutoff = new Date(Date.now() - SUCCESS_REEL_MAX_AGE_DAYS * 86400000).toISOString()
     const analysedRecommended = r => r.eq('analysis_status', 'ready').eq('recommended', true)
-    const groups = [r => analysedRecommended(r).gte('views', SUCCESS_REEL_MIN_VIEWS).gte('posted_at', cutoff),
+    // Before all of them, the overseas reels with 10,000,000+ plays from the last 6 months, most played first (대표님 via
+    // 지영, 2026-12-19); the other groups leave those out.
+    const recent = new Date(Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000).toISOString(), top = OVERSEAS_VIEW_STEPS.at(-1)
+    const headline = r => r.eq('region', 'overseas').gte('views', top).gte('posted_at', recent)
+    const rest = r => r.or(`region.is.null,region.neq.overseas,views.is.null,views.lt.${top},posted_at.is.null,posted_at.lt.${recent}`)
+    const groups = [[headline, 'views'], ...[r => analysedRecommended(r).gte('views', SUCCESS_REEL_MIN_VIEWS).gte('posted_at', cutoff),
       r => analysedRecommended(r).gte('views', SUCCESS_REEL_MIN_VIEWS).lt('posted_at', cutoff),
       r => analysedRecommended(r).or(`views.is.null,views.lt.${SUCCESS_REEL_MIN_VIEWS}`), r => notRecommended(r.eq('analysis_status', 'ready')),
-      r => r.neq('analysis_status', 'ready').eq('recommended', true), r => notRecommended(r.neq('analysis_status', 'ready'))]
+      r => r.neq('analysis_status', 'ready').eq('recommended', true), r => notRecommended(r.neq('analysis_status', 'ready'))].map(g => [r => rest(g(r)), 'posted_at'])]
     rows = []
     let offset = 0
-    for (const [n, group] of groups.entries()) {
+    for (const [n, [group, order]] of groups.entries()) {
       if (rows.length >= limit) break
       const last = n === groups.length - 1
       const size = last ? Infinity : (await group(narrow(listed('shortcode', { count: 'exact', head: true })))).count || 0
       const a = Math.max(0, from - offset), b = Math.min(size - 1, to - offset)
-      if (b >= a) rows.push(...await query(group(narrow(listed(COLUMNS))).order('posted_at', { ascending: false }).range(a, b)))
+      if (b >= a) rows.push(...await query(group(narrow(listed(COLUMNS))).order(order, { ascending: false }).order('shortcode', { ascending: true }).range(a, b)))
       offset += size
     }
   } else {
