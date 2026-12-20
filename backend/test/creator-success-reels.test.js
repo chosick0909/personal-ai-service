@@ -320,6 +320,16 @@ test('reel categories are re-read from captions and marked as checked', async ()
   assert.equal(db.tables.creator_success_reels.get('B').category_checked_at, undefined, 'no caption, nothing to judge')
 })
 
+test("a caption does not move a reel to the other region once its account's review decided it; it fills only an unknown one", async () => {
+  const db = fakeDb()
+  db.tables.creator_success_reels.set('K', { shortcode: 'K', username: 'korean.maker', caption: 'holiday hair inspo #kbeauty', region: 'domestic', visible: true })
+  db.tables.creator_success_reels.set('U', { shortcode: 'U', username: 'nobody', caption: 'holiday hair inspo', region: null, visible: true })
+  const providers = { json: async (_op, _p, input) => ({ reels: input.reels.map(r => ({ shortcode: r.shortcode, category: '뷰티', region: 'overseas' })) }) }
+  await classifyReelCategories(db, providers, [...db.tables.creator_success_reels.values()], NOW)
+  assert.equal(db.tables.creator_success_reels.get('K').region, 'domestic')
+  assert.equal(db.tables.creator_success_reels.get('U').region, 'overseas')
+})
+
 test('a student link read from its page gets real counts, a cover, and joins the archive when it qualifies', async () => {
   const db = fakeDb()
   db.tables.creator_success_reels.set('Dd8xyurzlmx', { shortcode: 'Dd8xyurzlmx', username: 'hyenim', caption: '', views: 0, likes: null, comments: null, thumbnail_path: null, source: 'upload-link', visible: false, analysis_status: 'ready', posted_at: '2026-10-01T00:00:00Z' })

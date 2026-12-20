@@ -107,7 +107,7 @@ monetizationEvidence는 확인된 쇼핑몰/제휴 링크, 공동구매·체험�
 replicability는 일상 공간·스마트폰·일반인 경험으로 수강생이 비슷하게 만들 수 있는 정도 0~100입니다.
 category는 특정 상품이나 영상 한 편이 아니라 최근 콘텐츠 전반의 주제로 고르세요. 맞는 분야가 없으면 기타입니다. 부업은 돈 버는 방법·N잡·수익 자체를 다룰 때만이며, 제품 공동구매·협찬 영상은 그 제품의 분야(옷·가방이면 패션, 청소용품·가전이면 살림, 식품·조리도구면 요리, 아이 용품이면 육아)입니다.
 분야 구분: 피부는 스킨케어(기초 화장품·피부 고민·성분·피부과 시술·피부 연고)만, 뷰티는 색조 화장품이 하나라도 나오면(립·아이·베이스·하이라이터 등 메이크업)과 헤어·네일·향수, 건강은 약·영양제·질환·몸 증상·약사/의사의 건강 정보(피부 고민이면 피부)입니다. 먹방은 먹는 장면·맛집, 요리는 레시피·조리 과정입니다. 일상은 브이로그·일상 기록, 부업은 부업·N잡·온라인 수익, 부동산은 매매·청약·임대, 재테크는 저축·투자·절약, 크리스천은 신앙·교회·성경·묵상·찬양·기독교 일상이 주제인 콘텐츠입니다.
-region은 한국 이용자 대상 국내 활동 계정이면 domestic, 해외 이용자 대상이면 overseas, 근거 부족이면 unknown입니다. 한국어 사용만으로 단정하지 마세요. 국내·해외는 영상이 누구를 위해 만들어졌는지로 정합니다. 캡션·화면 자막·화면 글이 한국 시청자에게 말을 걸면(해외 영상이나 외국인 출연분을 가져와 한국어 자막·설명을 붙여 다시 만든 것 포함) domestic, 해외 시청자에게 말을 걸면 overseas입니다. 영상 속 사람이 쓰는 언어나 촬영 장소만으로 정하지 않습니다.
+region은 이 계정을 만드는 사람이 한국 사람이면 domestic, 해외 사람이면 overseas, 근거가 부족하면 unknown입니다. 한국 사람이 영어나 다른 나라 말로 해외 시청자에게 만들어도 domestic이고, 해외 영상이나 외국인 출연분을 가져와 한국어 자막·설명을 붙여 다시 만든 계정도 domestic입니다. 캡션 언어·영상 속 언어·촬영 장소 하나만으로 정하지 말고, 이름·소개·캡션 전체에서 만드는 사람이 누구인지로 정합니다.
 ${REFERENCE_FIT_RULE}
 reels에는 제공된 터진 릴스 각각에 대해 faceVisibility(이미지에서 크리에이터 얼굴이 대부분 보이면 visible, 일부만 mixed, 손·제품·화면만 hidden, 판단 불가 unknown), captionKo(캡션이 한국어가 아니면 첫 문장을 자연스러운 한국어로 번역, 한국어면 빈 문자열), category(그 릴스 한 편의 주제 분야. 계정 분야와 달라도 캡션·썸네일이 말하는 그 릴스의 주제를 따릅니다. 예: 피부 계정이 올린 운동 영상은 다이어트·운동)를 반환하세요.
 각 판정의 근거는 관찰한 사실로 짧게 적으세요.`
@@ -231,7 +231,7 @@ export async function cacheVideoUrl(redis, shortcode, url, now = Date.now()) {
 // Per-reel category (and region) from the caption, plus the topic and script once the reel is analysed. The account review
 // guessed from the profile while captions were still empty.
 export const reelCategoryPrompt = `각 릴스의 캡션(과 계정명, 분석된 릴스면 topic·script)을 보고 그 릴스 한 편의 주제 분야를 고르세요. 계정 전체가 아니라 그 영상의 내용입니다. 캡션이 짧거나 내용과 상관없으면 topic·script로 정합니다.
-분야 구분: 피부는 스킨케어·피부 고민·성분·피부과 시술, 뷰티는 메이크업·헤어·네일·향수·뷰티템, 먹방은 먹는 장면·맛집, 요리는 레시피·조리·식재료·주방 조리도구, 살림은 청소·정리·수납·인테리어·가전·생활용품·침구, 육아는 아이·이유식·육아템·가족 일상, 패션은 옷·신발·코디, 교육은 입시·대학·시험·공부·학습법(마인드셋이나 동기부여, 학교·시험 공부와 상관없는 독서·책 추천은 교육이 아님), 자기계발은 마인드셋·동기부여·습관·독서·커리어·성장과 재기의 이야기, 멘탈케어는 감정·불안·자존감·관계의 마음 회복, 여행은 여행지·숙소·축제·나들이 정보, 다이어트·운동은 감량·식단·운동·자세 교정, 반려동물은 반려동물이 주인공일 때, AI는 AI 도구 활용, 부동산은 집 구하기·청약·부동산 투자, 부업은 돈 버는 방법·N잡·수익 자체를 다룰 때만(제품 공동구매 홍보 영상은 그 제품의 분야), 재테크는 투자·저축, 전문직(회사홍보)은 회사·서비스 소개, 테크 가젯은 전자기기, 일상은 특정 주제 없이 하루를 담은 브이로그, 크리스천은 기독교 신앙(교회·성경·찬양·기도·큐티·기독교 일상)이 주제일 때만이고, 다른 종교·명상·마음 수련은 크리스천이 아닙니다. 피부는 스킨케어(기초 화장품·피부 고민·피부 연고)만, 뷰티는 색조 화장품이 하나라도 나오면(립·아이·베이스·하이라이터 등 메이크업)과 헤어·네일·향수, 건강은 약·영양제·질환·몸 증상·약사/의사의 건강 정보(피부 고민이면 피부). 맞는 분야가 없으면 기타.\nregion은 그 릴스가 누구를 위해 만들어졌는지로 정합니다. 캡션·화면 글·대본이 한국 시청자에게 말을 걸면(해외 영상이나 외국인 출연분을 가져와 한국어 자막·설명을 붙여 다시 만든 것 포함) domestic, 해외 시청자에게 말을 걸면 overseas, 근거가 없으면 unknown입니다. 영상 속 언어나 촬영 장소만으로 정하지 않습니다.
+분야 구분: 피부는 스킨케어·피부 고민·성분·피부과 시술, 뷰티는 메이크업·헤어·네일·향수·뷰티템, 먹방은 먹는 장면·맛집, 요리는 레시피·조리·식재료·주방 조리도구, 살림은 청소·정리·수납·인테리어·가전·생활용품·침구, 육아는 아이·이유식·육아템·가족 일상, 패션은 옷·신발·코디, 교육은 입시·대학·시험·공부·학습법(마인드셋이나 동기부여, 학교·시험 공부와 상관없는 독서·책 추천은 교육이 아님), 자기계발은 마인드셋·동기부여·습관·독서·커리어·성장과 재기의 이야기, 멘탈케어는 감정·불안·자존감·관계의 마음 회복, 여행은 여행지·숙소·축제·나들이 정보, 다이어트·운동은 감량·식단·운동·자세 교정, 반려동물은 반려동물이 주인공일 때, AI는 AI 도구 활용, 부동산은 집 구하기·청약·부동산 투자, 부업은 돈 버는 방법·N잡·수익 자체를 다룰 때만(제품 공동구매 홍보 영상은 그 제품의 분야), 재테크는 투자·저축, 전문직(회사홍보)은 회사·서비스 소개, 테크 가젯은 전자기기, 일상은 특정 주제 없이 하루를 담은 브이로그, 크리스천은 기독교 신앙(교회·성경·찬양·기도·큐티·기독교 일상)이 주제일 때만이고, 다른 종교·명상·마음 수련은 크리스천이 아닙니다. 피부는 스킨케어(기초 화장품·피부 고민·피부 연고)만, 뷰티는 색조 화장품이 하나라도 나오면(립·아이·베이스·하이라이터 등 메이크업)과 헤어·네일·향수, 건강은 약·영양제·질환·몸 증상·약사/의사의 건강 정보(피부 고민이면 피부). 맞는 분야가 없으면 기타.\nregion은 그 릴스를 만든 사람이 한국 사람이면 domestic(영어로 해외 시청자에게 만들어도, 해외 영상에 한국어 자막·설명을 붙여 다시 만들어도), 해외 사람이면 overseas, 계정명·캡션으로 알 수 없으면 unknown입니다. 캡션 언어나 영상 속 언어만으로 정하지 않습니다.
 ${REFERENCE_FIT_RULE}`
 export const reelCategorySchema = { type: 'object', additionalProperties: false, required: ['reels'], properties: {
   reels: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['shortcode', 'category', 'region', 'viewsSource', 'fitReason'], properties: {
@@ -257,10 +257,12 @@ export async function classifyReelCategories(db, providers, rows, now = Date.now
     const verdict = verdicts.find(j => j.shortcode === row.shortcode)
     const patch = { category_checked_at: new Date(now).toISOString() }
     if (SUCCESS_REEL_CATEGORIES.includes(verdict?.category)) { patch.category = verdict.category; changed += 1 }
-    if (['domestic', 'overseas'].includes(verdict?.region)) patch.region = verdict.region
     // Where a reel's views came from is a question about reels; a carousel keeps no such verdict.
     if (typeof verdict?.referenceFit === 'boolean' && !carousels.has(row.shortcode)) { patch.reference_fit = verdict.referenceFit; patch.reference_fit_reason = verdict.referenceFit ? null : text(verdict.fitReason, 200) || null }
     await query(db.from('creator_success_reels').update(patch).eq('shortcode', row.shortcode))
+    // Where a reel comes from is its maker's: the account review, which read the whole profile, decides it; one caption
+    // only fills it when the review could not tell.
+    if (['domestic', 'overseas'].includes(verdict?.region)) await query(db.from('creator_success_reels').update({ region: verdict.region }).eq('shortcode', row.shortcode).is('region', null))
   }
   return changed
 }
