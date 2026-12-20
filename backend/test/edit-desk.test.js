@@ -14,6 +14,8 @@ test('the Mac edit is open to 지영 alone until others are listed', () => {
   assert.equal(macEditEnabled('someone-else', {}), false)
   assert.equal(macEditEnabled('someone-else', { CREATOR_EDIT_FRAMES_IDS: 'all' }), false, 'having 편집 틀 is not enough')
   assert.equal(macEditEnabled('someone-else', { CREATOR_MAC_EDIT_IDS: 'someone-else' }), true)
+  assert.equal(macEditEnabled('someone-else', { CREATOR_MAC_EDIT_IDS: 'all' }), true, "'all' opens it to every studio account, without 편집 틀")
+  assert.equal(macEditEnabled('', { CREATOR_MAC_EDIT_IDS: 'all' }), false)
 })
 
 test('a change by hand keeps the editor’s labels and room, and takes only what a hand may change', () => {
