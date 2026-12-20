@@ -434,7 +434,14 @@ const QUEUE = () => join(HOME, 'queue.json')
 async function loadQueue() {
   try { const rows = JSON.parse(await readFile(QUEUE(), 'utf8')); return Array.isArray(rows) ? rows : [] } catch { return [] }
 }
-async function saveQueue(rows) { await writeFile(QUEUE(), JSON.stringify(rows.slice(0, 1500))) }
+// The queue keeps 1,500 accounts; when it is full, every category keeps its share instead of the oldest pushes winning.
+async function saveQueue(rows) {
+  const lanes = new Map()
+  for (const row of rows) { const c = row.category || null; if (!lanes.has(c)) lanes.set(c, []); lanes.get(c).push(row) }
+  const kept = []
+  for (let i = 0; kept.length < 1500 && [...lanes.values()].some(l => i < l.length); i += 1) for (const l of lanes.values()) if (l[i] && kept.length < 1500) kept.push(l[i])
+  await writeFile(QUEUE(), JSON.stringify(kept))
+}
 
 async function loadConfig() {
   try { return JSON.parse(await readFile(join(HOME, 'config.json'), 'utf8')) } catch { return null }
@@ -531,7 +538,7 @@ async function collect(dry, dryKeywords, shared = null) {
     // Keyword finds are interleaved one account per keyword, so every category gets
     // reels-tab visits even when the daily account limit is smaller than the finds.
     const perKeyword = []
-    for (const { keyword, region } of plan.keywords) {
+    for (const { keyword, region, category } of plan.keywords) {
       const media = new Map()
       for (const body of await visit(`https://www.instagram.com/explore/search/keyword/?q=${encodeURIComponent(keyword)}`, 3)) collectMedia(body, media)
       stats.keywords += 1
@@ -542,7 +549,7 @@ async function collect(dry, dryKeywords, shared = null) {
         .map(item => item.owner?.toLowerCase()).filter(owner => owner && !skip.has(owner) && !korean.has(owner)))]
       const proven = new Set([...media.values()].filter(item => item.views >= OVERSEAS_MIN_VIEWS
         && (postedAt(item.code)?.getTime() || 0) >= Date.now() - OVERSEAS_MAX_AGE_DAYS * 86400000).map(item => item.owner?.toLowerCase()))
-      perKeyword.push({ source: `${region === 'overseas' ? '해외' : '국내'} 키워드:${keyword}`, owners, proven: owners.filter(owner => proven.has(owner)) })
+      perKeyword.push({ category, source: `${region === 'overseas' ? '해외' : '국내'} 키워드:${keyword}`, owners, proven: owners.filter(owner => proven.has(owner)) })
       await log(`키워드 "${keyword}": 후보 계정 ${owners.length}개${overseasOnly ? `, 그중 300만+ 영상이 보인 계정 ${perKeyword.at(-1).proven.length}개` : ''}`)
       await collectPause(8000, 15000)
     }
@@ -551,8 +558,16 @@ async function collect(dry, dryKeywords, shared = null) {
         for (const k of perKeyword) { const owner = pick(k)[i]; if (owner && !candidates.has(owner)) candidates.set(owner, k.source) }
       }
     }
-    if (overseasOnly) { interleave(k => k.proven); addQueue() }
-    interleave(k => k.owners)
+    if (overseasOnly) {
+      // Suggested accounts follow the account that suggested them (a mukbang account suggests mukbang accounts), so every
+      // category takes turns, and inside one its keyword finds and its accounts' suggestions alternate.
+      const lanes = new Map(), lane = c => { if (!lanes.has(c)) lanes.set(c, { first: [], found: [], suggested: [] }); return lanes.get(c) }
+      for (const k of perKeyword) { lane(k.category).first.push(...k.proven.map(o => [o, k.source])); lane(k.category).found.push(...k.owners.map(o => [o, k.source])) }
+      for (const row of queue) if (!skip.has(row.username)) lane(row.category || null).suggested.push([row.username, row.source])
+      const turns = [...lanes.values()].map(({ first, found, suggested }) => [...first,
+        ...Array.from({ length: Math.max(found.length, suggested.length) }, (_, i) => [found[i], suggested[i]]).flat().filter(Boolean)])
+      for (let i = 0; turns.some(t => i < t.length); i += 1) for (const t of turns) { const [owner, source] = t[i] || []; if (owner && !candidates.has(owner)) candidates.set(owner, source) }
+    } else interleave(k => k.owners)
     // 2) Each account's reels tab gives play counts, likes, comments and thumbnails.
     for (const [username, source] of [...candidates].slice(0, plan.maxAccounts)) {
       try {
@@ -602,7 +617,7 @@ async function collect(dry, dryKeywords, shared = null) {
           stats.saved += result.saved || 0
           if (result.eligible) {
             if (hits.length) stats.eligible += 1
-            for (const name of suggested) if (!skip.has(name) && !queued.has(name)) { queued.add(name); queue.push({ username: name, source: `추천 계정:@${username}` }) }
+            for (const name of suggested) if (!skip.has(name) && !queued.has(name)) { queued.add(name); queue.push({ username: name, source: `추천 계정:@${username}`, category: result.category || null }) }
           }
           await log(hits.length ? `@${username}: ${bar} ${hits.length}개, 저장 ${result.saved}, ${result.eligible ? '공개' : `비공개(${result.reason})`}`
             : `@${username}: ${bar} 없음`)

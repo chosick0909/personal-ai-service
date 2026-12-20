@@ -139,7 +139,7 @@ test('ingest reviews once, stores thumbnails, and shows only eligible accounts',
   const readImage = async () => `data:image/jpeg;base64,${Buffer.from('jpeg').toString('base64')}`
   const payload = body([reel('Dd8xyurzlmx', 1220000), reel('DdTFnCDxcGN', 576000), reel('DejMmcehxla', 21000)])
   const first = await ingestAccount({ db, providers, readImage, now: NOW }, payload)
-  assert.deepEqual(first, { username: 'ojirapper_', qualified: 2, saved: 2, eligible: true, reason: null })
+  assert.deepEqual(first, { username: 'ojirapper_', qualified: 2, saved: 2, eligible: true, reason: null, category: '뷰티' }, 'the category tells the collector which turn its suggestions take')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].operation, 'success-reel-review')
   assert.ok(calls[0].frames.length >= 2)
@@ -328,6 +328,13 @@ test("a caption does not move a reel to the other region once its account's revi
   await classifyReelCategories(db, providers, [...db.tables.creator_success_reels.values()], NOW)
   assert.equal(db.tables.creator_success_reels.get('K').region, 'domestic')
   assert.equal(db.tables.creator_success_reels.get('U').region, 'overseas')
+  assert.equal(db.tables.creator_success_reels.get('U').visible, false, 'an overseas reel under 3,000,000 plays leaves the list')
+  assert.equal(db.tables.creator_success_reels.get('K').visible, true)
+  db.tables.creator_success_reels.set('B', { shortcode: 'B', username: 'abroad', caption: 'big one', region: 'overseas', views: 4000000, posted_at: new Date(NOW - 30 * 86400000).toISOString(), visible: true })
+  db.tables.creator_success_reels.set('R', { shortcode: 'R', username: 'abroad', caption: 'picked', region: null, views: 10000, recommended: true, visible: true })
+  await classifyReelCategories(db, providers, ['B', 'R'].map(k => db.tables.creator_success_reels.get(k)), NOW)
+  assert.equal(db.tables.creator_success_reels.get('B').visible, true, '3,000,000+ within 6 months stays')
+  assert.equal(db.tables.creator_success_reels.get('R').visible, true, 'a 추천 reel stays whatever its views')
 })
 
 test('a student link read from its page gets real counts, a cover, and joins the archive when it qualifies', async () => {

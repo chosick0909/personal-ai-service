@@ -212,7 +212,7 @@ export async function ingestAccount(deps, body) {
     if (reel.videoUrl) await cacheVideoUrl(deps.redis, reel.shortcode, reel.videoUrl, now)
     saved += 1
   }
-  return { username: input.username, qualified: qualified.length, saved, eligible: decision.eligible, reason: decision.reason }
+  return { username: input.username, qualified: qualified.length, saved, eligible: decision.eligible, reason: decision.reason, category: review.category || null }
 }
 
 // A CDN video link the collector read is kept until shortly before its own expiry (capped), so hover previews and
@@ -263,6 +263,11 @@ export async function classifyReelCategories(db, providers, rows, now = Date.now
     // Where a reel comes from is its maker's: the account review, which read the whole profile, decides it; one caption
     // only fills it when the review could not tell.
     if (['domestic', 'overseas'].includes(verdict?.region)) await query(db.from('creator_success_reels').update({ region: verdict.region }).eq('shortcode', row.shortcode).is('region', null))
+    // An overseas reel is listed only from the overseas bar (a student's link joins from 500,000 before its region is
+    // known); a 추천 reel stays whatever its views.
+    const listed = await query(db.from('creator_success_reels').select('region,views,posted_at,visible,recommended').eq('shortcode', row.shortcode).maybeSingle())
+    if (listed?.visible && listed.region === 'overseas' && !listed.recommended && !meetsBar({ views: listed.views ?? 0, postedAt: listed.posted_at }, 'overseas', now))
+      await query(db.from('creator_success_reels').update({ visible: false }).eq('shortcode', row.shortcode))
   }
   return changed
 }
