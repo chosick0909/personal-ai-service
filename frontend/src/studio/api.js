@@ -49,6 +49,7 @@ export const studio = {
   // 영상 편집: the existing media pipeline (upload → analyze → edit manifest → render), used in one-pass studio mode.
   jobs: () => creatorRequest('/creator-tools/jobs'),
   job: id => creatorRequest(`/creator-tools/jobs/${id}`),
+  videoSources: () => creatorRequest('/creator-tools/studio/video-sources'),
   createMedia: body => creatorRequest('/media-projects', { method: 'POST', body }),
   analyzeMedia: (id, body) => creatorRequest(`/media-projects/${id}/analyze`, { method: 'POST', body: { ...body, studio: true, rightsConfirmed: true } }),
   media: id => creatorRequest(`/media-projects/${id}`),

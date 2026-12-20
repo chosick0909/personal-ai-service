@@ -38,6 +38,7 @@ import { registerEditDeskRoutes } from './edit-desk.js'
 import { planProviders, plannersOnline, planWait } from './plan-desk.js'
 import { normalizeCarouselSources, applyCarouselPatch, applyCarouselProposal, companionPlan } from './carousel.js'
 import { designImages } from './carousel-images.js'
+import { videoSources } from './video-sources.js'
 
 let redis
 const sharedRedis = () => { if (!redis) { redis = new Redis({ ...redisConnection(), maxRetriesPerRequest: 1 }); redis.on('error', () => {}) } return redis }
@@ -652,6 +653,12 @@ export function registerStudioRoutes(router) {
     res.json({ subtitles, changed: subtitles.filter((c, i) => c.text !== cues[i].text).length })
   }))
 
+  // 영상 소스: the shared Drive folder's footage, for previews in 훅ai and downloads on Drive.
+  router.get('/creator-tools/studio/video-sources', asyncHandler(async (req, res) => {
+    enabled(req)
+    const sources = await videoSources().catch(() => fail('SOURCES_UNAVAILABLE', '영상 소스를 불러오지 못했습니다. 잠시 후 다시 열어 주세요.', 503))
+    res.set('Cache-Control', 'private, max-age=300').json(sources)
+  }))
   // 훅ai's daily study: what it knows per field and the latest runs (admins only), and a manual run for checking.
   router.get('/creator-tools/studio/knowledge', asyncHandler(async (req, res) => {
     if (!canRecommend(req.auth.userId)) fail('FEATURE_DISABLED', '관리자만 볼 수 있어요.', 404)

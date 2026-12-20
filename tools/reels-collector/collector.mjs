@@ -643,13 +643,23 @@ async function collect(dry, dryKeywords, shared = null) {
   return { fatal, more: Boolean(plan.continue) && !dry }
 }
 
-// Catch-up runs: while the server still reports short categories, rest briefly and go again (bounded per launch).
+// Catch-up runs: while the server still reports short categories, go again, up to 8 rounds a day. Instagram turns
+// away page loads that come too fast, so the day's rounds are spread until the next 03:30 start instead of back to back.
+const DAY_ROUNDS = 8
+const nextStart = (now = new Date()) => {
+  const at = new Date(now); at.setHours(3, 30, 0, 0)
+  if (at <= now) at.setDate(at.getDate() + 1)
+  return at.getTime()
+}
 async function collectUntilDone(dry, dryKeywords, shared = null) {
-  for (let round = 1; round <= 8; round += 1) {
+  for (let round = 1; round <= DAY_ROUNDS; round += 1) {
+    const started = Date.now()
     const { fatal, more } = await collect(dry, dryKeywords, shared)
     if (fatal || !more) return
-    await log(`아직 부족한 분야가 있어 5분 뒤 ${round + 1}회차를 시작합니다.`)
-    await sleep(5 * 60000)
+    const left = DAY_ROUNDS - round, took = Date.now() - started
+    const rest = Math.max(5 * 60000, Math.floor((nextStart() - Date.now() - left * took) / (left + 1)))
+    await log(`아직 부족한 분야가 있어 ${Math.round(rest / 60000)}분 뒤 ${round + 1}회차를 시작합니다.`)
+    await sleep(rest)
   }
 }
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Upload as Tus } from 'tus-js-client'
-import { UploadCloud, Film, ArrowRight, Clock3, CheckCircle2, TriangleAlert, LoaderCircle, Scissors, Clapperboard, Eye, Download, Wand2, MessageCircle, CircleDashed } from 'lucide-react'
+import { UploadCloud, Film, ArrowRight, Clock3, CheckCircle2, TriangleAlert, LoaderCircle, Scissors, Clapperboard, Eye, Download, Wand2, MessageCircle, CircleDashed, X, Play } from 'lucide-react'
 import { useStudio } from '../context'
 import { studio, when } from '../api'
 import HookLoader from '../HookLoader'
@@ -191,16 +191,52 @@ function Progress({ job, onDone }) {
   return <HookLoader title="훅ai가 영상을 보는 중" stages={STAGES.map(([, label]) => label)} stageIndex={index} startedAt={current.createdAt} note="보통 1~3분 걸려요. 이 화면을 떠나도 계속 진행되고, '최근에 점검한 영상'에서 다시 열 수 있어요." />
 }
 
-// 영상 소스: footage students can use in their videos. Previews will play here; downloads open the Google Drive folder.
+// 영상 소스: footage students can use in their videos, from the shared Google Drive folder. Previews play here; downloads open Drive.
+const driveThumb = id => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w480`
+const driveFile = id => `https://drive.google.com/file/d/${encodeURIComponent(id)}`
+function SourcePreview({ item, onClose }) {
+  useEffect(() => { const onKey = e => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
+  useEffect(() => { const previous = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = previous } }, [])
+  return <div className="st-modal" role="dialog" aria-modal="true" aria-label={`${item.name} 미리보기`} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="st-source-preview">
+      <button type="button" className="st-icon-btn st-player-close" aria-label="닫기" onClick={onClose}><X size={20} /></button>
+      <div className="st-source-frame">{item.kind === 'image' ? <img src={driveThumb(item.id).replace('sz=w480', 'sz=w1600')} alt={item.name} /> : <iframe src={`${driveFile(item.id)}/preview`} title={item.name} allow="autoplay; fullscreen" allowFullScreen />}</div>
+      <div className="st-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <span className="st-small st-muted" style={{ wordBreak: 'break-all' }}>{item.name}</span>
+        <a className="st-btn st-btn-primary" href={`${driveFile(item.id)}/view`} target="_blank" rel="noreferrer"><Download size={18} />내려받기</a>
+      </div>
+    </div>
+  </div>
+}
 function SourcesPanel() {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [group, setGroup] = useState(0)
+  const [open, setOpen] = useState(null)
+  useEffect(() => { studio.videoSources().then(setData).catch(e => setError(e.message)) }, [])
+  const close = useCallback(() => setOpen(null), [])
+  const groups = data?.groups || []
+  const items = groups[group]?.items || []
   return <section className="st-card st-stack st-sources">
-    <div className="st-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><h3>영상 소스</h3><span className="st-pill">준비 중</span></div>
-    <p>영상 만들 때 바로 가져다 쓸 수 있는 영상 소스를 이곳에 모아 둘 거예요. 직접 찍기 어려운 장면도 소스로 채우면 영상이 훨씬 풍성해져요.</p>
+    <div className="st-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><h3>영상 소스</h3>{data?.folderUrl && <a className="st-btn st-btn-soft" href={data.folderUrl} target="_blank" rel="noreferrer"><Download size={16} />폴더 전체 열기</a>}</div>
+    <p>영상 만들 때 바로 가져다 쓸 수 있는 영상 소스입니다. 직접 찍기 어려운 장면도 소스로 채우면 영상이 훨씬 풍성해집니다.</p>
     <ol className="st-sources-how">
-      <li><Eye size={20} /><span><b>훅ai에서 미리보기</b>소스를 눌러 어떤 장면인지 바로 확인해요.</span></li>
-      <li><Download size={20} /><span><b>마음에 들면 내려받기</b>'내려받기'를 누르면 구글 드라이브가 열리고, 거기서 파일을 받으면 돼요.</span></li>
+      <li><Eye size={20} /><span><b>훅ai에서 미리보기</b>소스를 눌러 어떤 장면인지 바로 확인해 주세요.</span></li>
+      <li><Download size={20} /><span><b>마음에 들면 내려받기</b>'내려받기'를 누르면 구글 드라이브가 열립니다. 거기서 오른쪽 위 내려받기 버튼으로 파일을 받아 주세요.</span></li>
     </ol>
-    <div className="st-empty"><strong>소스를 열심히 준비하고 있어요</strong><span>곧 여기에서 미리보고 내려받을 수 있어요. 조금만 기다려 주세요!</span></div>
+    {error ? <div className="st-error" role="alert">{error}</div>
+      : !data ? <p className="st-muted">불러오는 중…</p>
+      : !groups.length ? <div className="st-empty"><strong>아직 올라온 소스가 없습니다</strong><span>소스가 준비되면 여기에서 미리보고 내려받을 수 있습니다.</span></div>
+      : <>
+        {groups.length > 1 && <div className="st-chips" role="tablist" aria-label="소스 종류">{groups.map((g, i) => <button key={g.name} type="button" role="tab" className="st-chip" aria-selected={group === i} aria-pressed={group === i} onClick={() => setGroup(i)}>{g.name} {g.items.length}</button>)}</div>}
+        <ul className="st-source-grid">{items.map(item => <li key={item.id}>
+          <button type="button" className="st-source-card" onClick={() => setOpen(item)} aria-label={`${item.name} 미리보기`}>
+            <img src={driveThumb(item.id)} alt="" loading="lazy" />
+            {item.kind === 'video' && <span className="st-source-play"><Play size={18} /></span>}
+          </button>
+        </li>)}</ul>
+      </>}
+    {open && <SourcePreview item={open} onClose={close} />}
   </section>
 }
 
