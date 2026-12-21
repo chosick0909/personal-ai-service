@@ -18,6 +18,8 @@ import { registerThinkRoutes, markPlanner } from './plan-desk.js'
 // to the same Mac, which only draws again - no editor, no model.
 
 const DAY = 86400, KEEP = 14 * DAY, STALE_MS = 15 * 60000
+// 영상 여러 개 한 번에: how many videos one edit may join (the first and the ones after it).
+export const MAX_CLIPS = 10
 const key = id => `hookai:desk:${id}`, LINE = 'hookai:desk:line', lineOf = name => `hookai:desk:line:${name}`
 const WORKERS = 'hookai:desk:workers', seenKey = name => `hookai:desk:seen:${name}`, sceneKey = id => `hookai:desk:scene:${id}`
 const HEAVY = new Set(['make', 'revise'])
@@ -92,6 +94,8 @@ async function publicState(db, r, s, mediaId, now = Date.now()) {
   const res = s.result, sign = (p, download) => p ? query(db.storage.from(OUTPUT_BUCKET).createSignedUrl(p, 6 * 3600, download ? { download } : undefined)).then(v => v.signedUrl).catch(() => null) : null
   return { messages: s.messages.map(({ role, text: t, at, shots }) => ({ role, text: t, at, ...(shots?.length ? { shots } : {}) })),
     run: run ? { id: run.id, kind: run.kind, status: run.status, step: run.step || '', error: run.error || '', ahead, ...(run.status === 'running' && run.notes?.length ? { notes: run.notes } : {}) } : null,
+    // Videos joined after this one into one edit (영상 여러 개 한 번에), in order.
+    ...(s.clips?.length ? { joined: s.clips.length } : {}),
     ask: s.ask ? { color: s.ask.color || null, refs: (s.ask.refs || []).map(({ id, title }) => ({ id, title })), subtitles: Boolean(s.ask.subtitles) } : null,
     result: res ? { n: res.n, videoUrl: await sign(res.videoPath), downloadUrl: await sign(res.videoPath, 'edited.mp4'), seconds: res.seconds, edit: res.edit, spans: res.spans, clips: res.clips || [], lines: res.lines || [], caption: res.caption || '', subtitleBase: res.subtitleBase || null,
       versions: (res.versions || []).map(({ n, why, at }) => ({ n, why, at })) } : null }
@@ -140,11 +144,32 @@ export function registerEditDeskRoutes(router, deps) {
     for (const m of rows || []) {
       const s = await load(d.redis, m.id), live = Date.parse(m.original_expires_at) > Date.now()
       if (!s.messages.length && !live) continue      // never handed over and gone: nothing to open
+      if (s.partOf) continue                           // a later clip of a video handed over with others: it opens as that video
       const run = s.run && lost(s.run) ? null : s.run
-      videos.push({ id: m.id, name: m.original_name, createdAt: m.created_at, n: s.result?.n || 0,
+      videos.push({ id: m.id, name: m.original_name, createdAt: m.created_at, n: s.result?.n || 0, ...(s.clips?.length ? { joined: s.clips.length } : {}),
         state: run && ['queued', 'running'].includes(run.status) ? 'working' : s.result ? 'done' : run?.status === 'failed' ? 'failed' : 'new' })
     }
     res.set('Cache-Control', 'private, no-store').json({ videos })
+  }))
+
+  // 영상 여러 개 한 번에: the videos uploaded after this one, in order, to be joined into one before it is edited.
+  // Set once, before the video is handed over; each later clip then opens as this video.  { ids: [media id, ...] }
+  router.post('/creator-tools/studio/media/:id/desk/clips', asyncHandler(async (req, res) => {
+    const { db, media, r } = await open(req)
+    const s = await load(r, media.id)
+    if (s.result || s.messages.length || s.partOf) fail('DESK_CLIPS', '이미 맡긴 영상에는 영상을 더 붙일 수 없어요.', 409)
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(v => uuid(v)))].filter(id => id !== media.id)
+    if (!ids.length || ids.length > MAX_CLIPS - 1) fail('DESK_CLIPS', `영상은 한 번에 ${MAX_CLIPS}개까지 맡길 수 있어요.`)
+    for (const id of ids) {
+      const clip = await ownedMedia(db, id, req.auth.userId)
+      if (!clip.original_path || Date.parse(clip.original_expires_at) <= Date.now()) fail('MEDIA_EXPIRED', '원본 보관 기간이 지난 영상이 있어요. 영상을 다시 올려주세요.', 410)
+      const part = await load(r, id)
+      if (part.messages.length || part.result || part.clips?.length || (part.partOf && part.partOf !== media.id)) fail('DESK_CLIPS', '이미 맡긴 영상은 다른 영상에 붙일 수 없어요.', 409)
+      await save(r, id, { ...part, partOf: media.id })
+    }
+    s.clips = ids
+    await save(r, media.id, s)
+    res.json(await publicState(db, r, s, media.id))
   }))
 
   // Hand the video over (first time) or ask for a change in words (after a result).
@@ -152,6 +177,11 @@ export function registerEditDeskRoutes(router, deps) {
     const { db, media, r } = await open(req); await ready(media, r)
     if (!(await uploaded(db, media))) fail('MEDIA_NOT_READY', '영상이 아직 다 올라오지 않았어요. 올리기가 끝난 뒤에 맡겨 주세요.', 409)
     const s = await load(r, media.id), first = !s.result
+    if (first) for (const id of s.clips || []) {
+      const clip = await ownedMedia(db, id, req.auth.userId)
+      if (!clip.original_path || Date.parse(clip.original_expires_at) <= Date.now()) fail('MEDIA_EXPIRED', '원본 보관 기간이 지난 영상이 있어요. 영상을 다시 올려주세요.', 410)
+      if (!(await uploaded(db, clip))) fail('MEDIA_NOT_READY', '영상이 아직 다 올라오지 않았어요. 올리기가 끝난 뒤에 맡겨 주세요.', 409)
+    }
     if (active(s.run) && !lost(s.run)) fail('DESK_BUSY', '훅ai가 아직 편집하는 중이에요. 끝난 뒤에 말씀해 주세요.', 409)
     const words = text(req.body?.message, 1000), retry = first && Boolean(s.ask) && req.body?.retry === true      // a first try that failed is handed over again as it was
     if (!first && !words) fail('INVALID_INPUT', '고칠 곳을 말로 알려 주세요.')
@@ -286,11 +316,19 @@ export function createEditDeskWorkerRouter({ sleep = ms => new Promise(done => s
       const references = []
       if (s.run.kind === 'make') for (const [i, f] of (s.ask?.refs || []).entries()) { const url = await referenceUrl(r, f, db).catch(() => null); if (url) references.push({ file: `ref${i + 1}.mp4`, url }) }
       if (s.run.kind === 'make' && references.length < (s.ask?.refs || []).length) { s.run = { ...s.run, status: 'failed', error: '레퍼런스 영상을 불러오지 못했어요. 잠시 뒤 다시 맡기거나 다른 영상을 골라 주세요.' }; await save(r, id, s); continue }
+      // The clips joined after this video: each is read at once, and a job whose clip is gone fails here rather than on the Mac.
+      const moreSources = []
+      for (const clipId of s.clips || []) {
+        const clip = await query(db.from('creator_media_projects').select('original_path,original_expires_at').eq('id', clipId).maybeSingle())
+        const url = clip?.original_path && Date.parse(clip.original_expires_at) > Date.now() ? await signedDownload(db, clip.original_path, BUCKET).catch(() => null) : null
+        if (url) moreSources.push(url)
+      }
+      if (moreSources.length < (s.clips || []).length) { s.run = { ...s.run, status: 'failed', error: '함께 올린 영상의 원본 보관 기간이 지나 편집할 수 없어요. 영상을 다시 올려주세요.' }; await save(r, id, s); continue }
       s.run = { ...s.run, status: 'running', worker: req.worker, step: '영상을 받는 중', beat: Date.now() }; s.worker = req.worker
       await save(r, id, s)
       return res.json({ job: { id, runId: s.run.id, kind: s.run.kind, seconds: Number(media.duration_seconds) || null, sourceUrl: await signedDownload(db, media.original_path, BUCKET),
         request: s.ask?.request || '', feedback: s.run.kind === 'revise' ? (s.feedback || []).map(asked) : [], color: s.ask?.color || null,
-        references, subtitles: s.ask?.subtitles || null,
+        references, subtitles: s.ask?.subtitles || null, ...(moreSources.length ? { moreSources } : {}),
         // What the Mac needs to rebuild the working files if it no longer has them (another Mac made the edit, or they were cleared).
         state: s.result ? { n: s.result.n, edit: s.result.edit, spans: s.result.spans, cut: s.result.cut || {}, scene: await r.get(sceneKey(id)).catch(() => null) } : null,
         pending: s.pending || null } })

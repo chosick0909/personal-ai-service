@@ -16,6 +16,7 @@ import { reelScopeFor } from '../access.js'
 import { STAGE_OPENERS, HOOKAI_SYSTEM } from './persona.js'
 import { planContextFor } from './plan-context.js'
 import { readBrief } from './research.js'
+import { PLAN_WAYS } from './engine.js'
 import { SLOTS, resolveSources, openerMessage, chat, startStage, formulaFromSession, formulaFromReel, buildStyleCard, answerAsk, resumeStageJob, openingOf, cancelStage, MAX_SCRIPT_LINES, formatOf, stageOrder, nextStageOf, stagePreview, stageActivity } from './engine.js'
 import { THUMBNAIL_BUCKET, classifyReelCategories, isCarousel, reelsOnly, postUrl, slidesKey } from '../success-reels.js'
 import { BUCKET } from '../store.js'
@@ -170,14 +171,22 @@ export function registerStudioRoutes(router) {
     if (mode === 'single') { const one = sources.hook || sources.structure || sources.filming || sources.caption; if (!one) fail('SOURCE_REQUIRED', '레퍼런스를 골라주세요.'); sources = Object.fromEntries(SLOTS.map(s => [s, one])) }
     if (mode === 'mix' && !Object.keys(sources).length) fail('SOURCE_REQUIRED', '조합할 레퍼런스를 하나 이상 골라주세요.')
     const format = carousel ? 'carousel' : 'reel'
-    await (formatOf({ format })?.resolveSources || resolveSources)(database(), req.auth.userId, sources)
+    const resolved = await (formatOf({ format })?.resolveSources || resolveSources)(database(), req.auth.userId, sources)
+    // 레퍼런스 하나로: 각색 ('adapt') and 같은 소재로 새 기획 ('same') take the reference's subject as the topic and open at
+    // the cover; 다른 소재 ('other') finds the student's topic in chat, as before.
+    const way = mode === 'single' && PLAN_WAYS.includes(req.body?.way) ? req.body.way : null
     const style = await query(database().from('studio_styles').select('card').eq('user_id', req.auth.userId).maybeSingle())
     const brief = text(req.body?.brief, 8000) || text(plan?.brief, 8000) || text(plan?.topic?.brief, 8000)
-    const from = plan?.topic?.title ? { topic: plan.topic, title: plan.topic.title } : {}
+    const ref = resolved.hook || resolved.structure
+    const fromReference = (way === 'adapt' || way === 'same') && ref ? { title: text(ref.topic, 120) || text(ref.label, 120), angle: '', promise: '', facts: [], audience: '',
+      category: SUCCESS_REEL_CATEGORIES.includes(ref.category) ? ref.category : '기타', answers: [], brief, requests: [], way } : null
+    const from = plan?.topic?.title ? { topic: plan.topic, title: plan.topic.title } : fromReference ? { topic: fromReference, title: fromReference.title } : {}
     const row = await query(database().from('studio_sessions').insert({ user_id: req.auth.userId, mode, sources, brief, style_snapshot: style?.card || null, ...(carousel ? { format } : {}), ...from }).select('*').single())
-    if (from.topic) {
-      await addMessage(row.id, req.auth.userId, 'hookai', 'cover', openers(row).cover).catch(() => {})
-      const session = await startStage(deps(), row, 'cover', { force: true })
+    if (from.topic?.title) {
+      const first = formatOf(row)?.first || 'thumbnail'
+      if (fromReference) await query(database().from('studio_topics').insert({ user_id: req.auth.userId, session_id: row.id, topic: fromReference.title, category: fromReference.category })).catch(() => {})
+      await addMessage(row.id, req.auth.userId, 'hookai', first, openers(row)[first]).catch(() => {})
+      const session = await startStage(deps(), row, first, { force: true })
       return res.status(201).json({ session: publicSession(session), messages: [] })
     }
     // The plan opens at once; 훅ai's first message is written in the background and appears in the chat when ready.

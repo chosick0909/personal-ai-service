@@ -1230,3 +1230,11 @@ html.st-html body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .st-ed-subpre span { padding:0 .12em; outline:2px dashed #fff; outline-offset:2px; border-radius:6px; background:rgba(20,16,40,.45); text-shadow:0 0 .08em #000, 0 .04em .1em rgba(0,0,0,.8); }
 .st-ed-subpre b { font-weight:800; color:var(--main); }
 .st-ed-subpre i { position:absolute; bottom:calc(100% + 6px); font-style:normal; font-size:11.5px; font-weight:700; line-height:1; padding:4px 8px; border-radius:999px; background:var(--st-accent); color:#fff; }
+
+/* 영상 여러 개 한 번에: the chosen clips in the order they will be joined. */
+.st-ve-files { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.st-ve-files li { display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--st-line); border-radius:12px; background:var(--st-panel); }
+.st-ve-files-n { flex:none; display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--st-accent); color:#fff; font-weight:800; font-size:13px; }
+.st-ve-files-name { flex:1; min-width:0; display:grid; gap:2px; font-weight:700; overflow-wrap:anywhere; }
+.st-ve-files-name small { font-weight:400; color:var(--st-muted); }
+.st-ve-files .st-icon-btn { width:36px; height:36px; }

@@ -46,6 +46,8 @@ export default function PlanStart({ preset = {} }) {
   const [savedPick, setSavedPick] = useState(preset.saved || null)
   const [sources, setSources] = useState(() => preset.ref ? { hook: { kind: 'reel', id: preset.ref, label: '' } } : preset.formula && preset.kind ? { [preset.kind]: { kind: 'formula', id: preset.formula, label: '' } } : preset.lib && preset.kind ? { [preset.kind]: { kind: 'library', id: preset.lib, label: '' } } : {})
   const [picking, setPicking] = useState(null)
+  // 레퍼런스 하나로: how the plan uses the reference (각색 / 같은 소재로 새 기획 / 구조만 가져와 내 소재로).
+  const [way, setWay] = useState(null)
   const [data, setData] = useState({ refs: [], formulas: [], library: null })
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -67,18 +69,23 @@ export default function PlanStart({ preset = {} }) {
       // A saved topic starts its plan at the cover, carrying over what was said while finding it.
       if (mode === 'saved') { const r = await studio.planFromIdea(savedPick); go('plan', { session: r.session.id }, { replace: true }); return }
       const body = { mode: mode || 'topic', sources: Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, { kind: v.kind, id: v.id }])) }
-      if (mode === 'single') { const one = sources.hook; body.sources = { hook: { kind: one.kind, id: one.id } } }
+      if (mode === 'single') { const one = sources.hook; body.sources = { hook: { kind: one.kind, id: one.id } }; body.way = way }
       const result = await studio.createSession(body)
       go('plan', { session: result.session.id }, { replace: true })
     } catch (e) { toast({ kind: 'failed', title: '시작하지 못했어요', body: e.message }); setBusy(false) }
   }
   const modes = [
-    ['single', '레퍼런스 하나로', '터진 영상 하나의 공식을 내 주제에 적용해요', Sparkles],
+    ['single', '레퍼런스 하나로', '터진 영상 하나를 각색하거나, 그 공식으로 내 주제를 만들어요', Sparkles],
     ['mix', '레퍼런스 조합', '첫 문장·전개·촬영·캡션을 각각 다른 곳에서 가져와 나만의 포맷을 만들어요', Layers],
     ['topic', '주제만으로', '레퍼런스 없이 훅ai와 대화하며 주제부터 잡아요', PenLine],
     ['saved', '저장한 주제로', '주제 찾기에서 보관해 둔 주제로 바로 시작해요', Star],
   ]
-  const canStart = (mode === 'saved' && savedPick) || mode === 'topic' || (mode === 'single' && sources.hook) || (mode === 'mix' && Object.keys(sources).length > 0)
+  const ways = [
+    ['adapt', '레퍼런스 각색', '소재·핵심 정보·전개는 그대로 두고, 후킹 문구·단어·말투만 새로 써요'],
+    ['same', '같은 소재로 새 기획', '소재는 그대로, 첫 문장과 전개는 다른 성공 공식으로 새로 써요'],
+    ['other', '구조만 가져와 내 소재로', '레퍼런스의 짜임은 그대로, 내용은 내 주제로 채워요'],
+  ]
+  const canStart = (mode === 'saved' && savedPick) || mode === 'topic' || (mode === 'single' && sources.hook && way) || (mode === 'mix' && Object.keys(sources).length > 0)
   return <div className="st-stack" style={{ maxWidth: 860 }}>
     <div className="st-note">훅ai가 주제 → 썸네일 → 첫 문장·대본 → 촬영·편집 → 캡션 순서로 한 단계씩 같이 만들어요. 중간에 나가도 이어져요.</div>
     <div className="st-options">{modes.map(([id, title, desc, icon]) => { const Icon = icon; return <button type="button" key={id} className="st-option" aria-pressed={mode === id} onClick={() => { setMode(id); if (id === 'topic') setSources({}) }}>
@@ -87,6 +94,10 @@ export default function PlanStart({ preset = {} }) {
       <h3>어떤 영상으로 만들까요?</h3>
       {sources.hook ? <div className="st-row" style={{ justifyContent: 'space-between' }}><SourceChip source={sources.hook} /><button type="button" className="st-btn st-btn-sm" onClick={() => setPicking('hook')}>바꾸기</button></div>
         : <button type="button" className="st-btn st-btn-soft st-btn-big" onClick={() => setPicking('hook')}>내 레퍼런스에서 고르기</button>}
+      {sources.hook && <><h3 style={{ marginTop: 8 }}>어떻게 만들까요?</h3>
+        <div className="st-options">{ways.map(([id, title, desc]) => <button type="button" key={id} className="st-option" aria-pressed={way === id} onClick={() => setWay(id)}>
+          <div className="st-option-top"><strong>{title}</strong><span className="st-option-check"><Check size={16} /></span></div><span className="st-why">{desc}</span></button>)}</div>
+        {(way === 'adapt' || way === 'same') && <p className="st-muted st-small">주제는 레퍼런스에서 바로 가져와요. 썸네일 단계부터 시작해요.</p>}</>}
     </section>}
     {mode === 'mix' && <section className="st-card st-stack">
       <div><h3>어디서 무엇을 가져올까요?</h3><p className="st-muted">칸마다 하나씩. 같은 영상을 여러 칸에 넣어도 돼요. 비워 두면 훅ai가 공식 사전에서 골라요.</p></div>

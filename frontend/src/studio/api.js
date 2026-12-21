@@ -63,6 +63,7 @@ export const studio = {
   askAssistant: (id, revision, message) => creatorRequest(`/creator-tools/studio/media/${id}/assistant`, { method: 'POST', body: { revision, message } }),
   desk: (id, source = false) => creatorRequest(`/creator-tools/studio/media/${id}/desk${source ? '?source=1' : ''}`),
   deskVideos: () => creatorRequest('/creator-tools/studio/edit-desk/videos'),
+  deskClips: (id, ids) => creatorRequest(`/creator-tools/studio/media/${id}/desk/clips`, { method: 'POST', body: { ids } }),
   deskAsk: (id, body) => creatorRequest(`/creator-tools/studio/media/${id}/desk`, { method: 'POST', body }),
   deskEdit: (id, body) => creatorRequest(`/creator-tools/studio/media/${id}/desk/edit`, { method: 'POST', body }),
   deskShot: (id, data) => creatorRequest(`/creator-tools/studio/media/${id}/desk/shots`, { method: 'POST', body: { data } }),

@@ -113,10 +113,23 @@ export function openingOf(session) {
 export const correctionsOf = session => (Array.isArray(session.topic?.corrections) ? session.topic.corrections : []).map(c => clean(c, 300)).filter(Boolean)
 export const correctionsContext = session => { const items = correctionsOf(session)
   return items.length ? { corrections: { note: '수강생이 대화에서 훅ai가 잘못 이해한 것을 직접 바로잡은 말입니다. topic·research·앞 단계 결과보다 먼저입니다. brief의 나머지 구절은 빠뜨리지 않고 이 바로잡음에 맞게 다시 읽습니다.', items } } : {} }
+// How a plan from one reference uses it (지영, 2026-12-21, from a practitioner's feedback): planned on the same subject as
+// its reference ("일반 종량제 쓰레기 봉투 묶는 방법" from a reel on tying a bag whose top is too short), the plan kept to
+// principle 6 and asked the student how they tie a bag, the very method the reference shows.  'adapt' keeps what the
+// reference tells and says it anew; 'same' keeps the subject and tells it another way; 'other' is the reference's shape
+// on the student's own subject, as before.
+export const PLAN_WAYS = ['adapt', 'same', 'other']
+export const planWay = session => PLAN_WAYS.includes(session?.topic?.way) ? session.topic.way : 'other'
+const REFERENCE_OWN = '레퍼런스 화자 본인의 신분·처지·성과·사연은 이번 화자의 것이 아니므로 가져오지 않고, 그 자리에는 수강생이 준 사실을 쓰거나 [대괄호] 빈칸으로 남깁니다.'
+const WAY_NOTES = {
+  adapt: `이번 기획은 레퍼런스 각색입니다. 수강생은 고른 레퍼런스(sources)의 소재와 핵심 메시지를 그대로 살린 자기 영상을 원합니다. 이 기획에서는 원칙 1·6 대신 이렇게 합니다: 영상의 소재는 레퍼런스의 소재이고, 레퍼런스가 시청자에게 전하는 핵심 정보(방법·순서·기준·수치), 설득 포인트, 전개 순서를 그대로 가져옵니다(referenceTraces에 적지 않습니다). 바꾸는 것은 그것을 전하는 말입니다: 후킹 문구, 단어, 문장 표현, 말투. 원문 문장을 그대로 옮기거나 단어 몇 개만 바꾸지 않고, 같은 뜻을 이 화자가 자기 말로 하듯 새로 씁니다. ${REFERENCE_OWN} 레퍼런스가 이미 전하는 내용은 수강생에게 묻지 않습니다.`,
+  same: `이번 기획은 레퍼런스와 같은 소재로 새로 만드는 기획입니다. 이 기획에서는 원칙 1·6 대신 이렇게 합니다: 영상의 소재는 레퍼런스의 소재이고, 레퍼런스가 전하는 핵심 정보(방법·순서·기준·수치)는 가져와 씁니다(referenceTraces에 적지 않습니다). 레퍼런스의 첫 문장·전개·문장 표현은 따르지 않고 다른 공식으로 새로 씁니다. ${REFERENCE_OWN} 레퍼런스가 이미 전하는 내용은 수강생에게 묻지 않습니다.`,
+}
 function sessionContext(session, resolved, extras = {}) {
   const chosen = (field, key = 'options') => { const f = session[field]; if (!f) return null; if (f.custom) return f.custom; return f[key]?.[f.chosen ?? 0] ?? null }
   return {
     mode: session.mode,
+    ...(WAY_NOTES[planWay(session)] ? { planWay: { way: planWay(session), note: WAY_NOTES[planWay(session)] } } : {}),
     sources: Object.fromEntries(Object.entries(resolved).map(([slot, s]) => [slot, { from: s.label, ...s.excerpt }])),
     brief: session.brief,
     ...correctionsContext(session),
@@ -421,6 +434,23 @@ const REFERENCE_FLOW_VERSION = (() => {
     '- segments: referenceFlow.segments와 같은 수, 같은 순서로 구간마다 lines만 씁니다. lines는 그 구간의 원문(sources) 문장을 한 문장씩 따라, 같은 일을 이번 소재와 수강생의 사실로 해내는 대본 줄입니다(part는 hook/body/cta, spoken은 말할 문장, onScreen은 그 줄의 자막이며 필요 없으면 "").')
   return lines.join('\n')
 })()
+// Version A of a 각색 plan (planWay 'adapt'): the same flow, sentence by sentence, but what is kept and what is changed
+// trade places.  Benchmarking keeps each sentence's build and fills it with the student's subject; adapting keeps what
+// each sentence tells (the reference's own subject) and says it in other words.
+export const ADAPT_LABEL = '레퍼런스 각색'
+const adaptGuide = guide => {
+  const swap = [
+    [/^'대본' 단계의 1안.*$/m, `'대본' 단계의 1안, '${ADAPT_LABEL}'을 씁니다. 이 안은 레퍼런스를 문장 단위로 각색합니다(planWay). 지키는 것은 흐름(구간의 순서, 각 구간이 시청자에게 하는 일, 각 구간이 영상에서 차지하는 비중, 전체 길이와 리듬)과, 원문 문장 하나하나가 전하는 내용(소재, 방법·순서, 기준, 수치, 설득 포인트)입니다. 바꾸는 것은 그 내용을 전하는 표현입니다. 원칙 5대로 원문 문장은 옮기지 않습니다.`],
+    [/^- 원문 한 문장에 대본 한 문장이.*$/m, '- 원문 한 문장에 대본 한 문장이 같은 순서로 대응합니다(전사 줄이 한 문장을 둘로 나눴으면 이어서 한 문장으로 봅니다). 문장마다 그대로 두는 것은 그 문장이 전하는 내용과 시청자에게 하는 일입니다. 바꾸는 것은 표현입니다: 단어, 말이 놓이는 순서, 문장의 종류와 말끝, 시청자에게 말을 거는 방식. 원문 문장에서 단어 몇 개만 바꾸지 않고, 같은 뜻을 이 화자가 자기 말로 하듯 새로 씁니다. 첫 문장(후킹 문구)도 원문과 같은 약속을 다른 말로 겁니다. 두 영상을 이어 들으면 같은 정보를 같은 순서로 전하지만 다른 사람이 자기 말로 하는 것처럼 들려야 합니다. 전체 분량도 레퍼런스 원문과 비슷하게 맞춥니다: referenceLength.characters는 원문 전체에서 공백과 문장부호를 뺀 글자 수이고, 다 쓴 뒤 lines의 spoken을 같은 방법으로 세어 이 수와 비슷한지 확인합니다.'],
+    [/^- 흐름은 레퍼런스에서 오고.*$/m, '- 흐름과 내용은 레퍼런스에서 오고, 표현은 새로 씁니다. research는 레퍼런스가 전하는 내용과 어긋나는 곳을 바로잡거나, 레퍼런스의 설명이 모자라 시청자가 따라 하기 어려운 자리를 채울 때만 씁니다.'],
+    [/^- 원문의 한 문장이 원문 화자의 사연에만.*$/m, `- 원문의 한 문장이 원문 화자 본인의 사연·신분·성과로 일을 했다면, ${REFERENCE_OWN}`],
+    [/^- 레퍼런스의 소재·사실·수치·화자 정보는 가져오지 않습니다.*\n?/m, ''],
+    [/^- 레퍼런스의 장치가 일반적인.*$/m, '- 레퍼런스의 장치가 일반적인 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. 다만 모든 문장은 따로 떼어 읽어도 말이 되어야 합니다(원칙 9). 말투와 높임(존댓말·반말)은 수강생의 말투(voice)를 따르고, voice가 없으면 높임은 레퍼런스를 따르되 말끝과 말 거는 방식은 레퍼런스와 다르게 씁니다.'],
+    [/원문 문장의 짜임은 지키면서 고친 최종본을 냅니다/, '원문이 전하는 내용은 지키면서 고친 최종본을 냅니다'],
+  ]
+  return swap.reduce((text, [from, to]) => { if (!from.test(text)) throw new Error(`the reference guide changed: adaptGuide cannot find ${from}`); return text.replace(from, to) }, guide)
+}
+const ADAPT_VERSION = adaptGuide(REFERENCE_VERSION), ADAPT_FLOW_VERSION = adaptGuide(REFERENCE_FLOW_VERSION)
 // B and C: other ways to tell the same topic than the reference's.
 // Versions written apart, at the same time.  One call wrote the versions one after another (three took 100 to 160
 // seconds on the Mac, one alone 40 to 65), and a rewrite of several did the same.  What the single call gave for free,
@@ -438,6 +468,8 @@ const versionPlanPrompt = count => `'대본' 단계의 첫 일입니다. 대본 
 - ${LABEL_RULE}
 ${PROVEN_NOTE}`
 const OTHER_PLAN = `'레퍼런스 공식 그대로' 안은 따로 쓰고 있습니다. 여기서 정하는 안들은 레퍼런스(sources)와 다른 첫 문장 유형과 다른 전개로 정합니다.`
+// 같은 소재로 새 기획: the reference gives the subject and what it tells, never the shape.
+const SAME_PLAN = '이번 기획은 레퍼런스와 같은 소재로 새로 만드는 기획입니다(planWay). 세 안 모두 레퍼런스(sources)와 다른 첫 문장 유형과 다른 전개로 정합니다.'
 const OTHER_VERSIONS = `이번에는 2안과 3안만 씁니다. 1안(레퍼런스 공식 그대로)은 따로 쓰니, options에는 레퍼런스와 다른 첫 문장 유형과 다른 전개의 두 안만 담습니다.`
 
 // How long a version is.  Asked for in seconds ("나머지는 30~50초"), versions came back at 79 to 98 seconds: a writer
@@ -694,7 +726,7 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
   // The 공식 사전 is the same for every student, so it travels apart from the plan's own context (see providers.json).
   const shared = stage === 'script' ? { provenFormulas: await provenFormulas(deps.db), storyTemplates: storyTemplates() } : null
   const read = s => { const c = sessionContext(s, stage === 'thumbnail' ? {} : resolved, knowledge); return stage === 'script' ? { ...c, research: citable(c.research) } : c }
-  const cover = stage === 'thumbnail' ? referenceCover(resolved) : null
+  const cover = stage === 'thumbnail' && planWay(session) !== 'same' ? referenceCover(resolved) : null
   const context = stage === 'thumbnail' ? { ...read(session), successCovers: await successCovers(deps.db, session.topic?.category), coverLessons: await coverKnowledge(deps.db), ...(cover ? { referenceCover: cover } : {}) } : read(session)
   const asking = mayAsk(session)
   // 먼저 된 안부터: a script version is shown to the waiting student as soon as it is written (checked: false, its read
@@ -772,7 +804,8 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
   // to judge by eye whether they ask too much. Students' plans hold the finished script alone.
   const reviewed = reviews => canRecommend(session.user_id) && reviews?.length ? { review: reviews.slice(0, 4).map(r => ({ ...r, at: new Date().toISOString() })) } : {}
   const cited = options => withSources(options, session.topic?.research?.failed ? null : session.topic?.research)
-  const sentences = stage === 'script' ? referenceSentences(resolved) : null
+  // A plan on the reference's subject told another way ('same') writes all three versions on formulas, none on the reference.
+  const sentences = stage === 'script' && planWay(session) !== 'same' ? referenceSentences(resolved) : null
   const optionsContent = raw => weakContent(providers, session, (Array.isArray(raw.options) ? raw.options : []).map(o => Array.isArray(o?.lines) ? o.lines : []), knowledge.fieldKnowledge)
   // The shapes of the versions to write apart; null when the plan does not hold that many (the one-call way is used).
   const planVersions = async (count, note = '', ask = asking) => {
@@ -801,6 +834,7 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
     // Gaps: reference sentences no segment carries (code), then two independent reads: segments doing another job than
     // their reference segment, and lines that do not sound like this speaker talking.
     const flow = referenceFlow(resolved, sentences)
+    const adapt = planWay(session) === 'adapt', firstLabel = adapt ? ADAPT_LABEL : '레퍼런스 공식 그대로'
     // The reference lines each written segment follows come from the flow, by position.
     const attach = raw => flow ? { ...raw, segments: (Array.isArray(raw.segments) ? raw.segments : []).map((g, i) => ({ ...g, sources: flow.segments[i]?.sources || [] })) } : raw
     const gaps = async written => {
@@ -822,13 +856,14 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
     // one plan and left an awkward line in anyway. `gaps` stays for a check that may be turned back on.
     // B and C do not wait for A: they are told to differ from the reference's shape, which A keeps.
     const [a, others] = await Promise.all([
-      draft(flow ? REFERENCE_FLOW_VERSION : REFERENCE_VERSION, flow ? referenceFlowSchema : referenceVersionSchema, { ...(flow ? { referenceFlow: flow } : { referenceSentences: sentences }), referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { rounds: 0, lookup: false, onDraft: raw => show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(raw).flatMap(g => g.lines) }, false),
+      draft(adapt ? (flow ? ADAPT_FLOW_VERSION : ADAPT_VERSION) : flow ? REFERENCE_FLOW_VERSION : REFERENCE_VERSION, flow ? referenceFlowSchema : referenceVersionSchema, { ...(flow ? { referenceFlow: flow } : { referenceSentences: sentences }), referenceLength: { characters: spokenCharacterCount([...sentences.hook, ...sentences.body].join('')) } }, { rounds: 0, lookup: false, onDraft: raw => show(0, { label: firstLabel, lines: segmentList(raw).flatMap(g => g.lines) }, false),
         fix: ' 어색한 줄은 그 줄만 바꿔 끼우지 말고 앞뒤 줄과 이어지게 그 구간을 다시 씁니다. 화자 본인만 아는 사실(본인의 사례·수치·경력)이 없어 일을 못 한 자리는 다른 일로 바꾸지 말고 그 자리만 [대괄호] 빈칸으로 남깁니다. 그 밖의 자리는 이번 소재와 research로 직접 씁니다.' + WEAK_FIX })
-        .then(a => { if (!a.asks) show(0, { label: '레퍼런스 공식 그대로', lines: segmentList(a.raw).flatMap(g => g.lines) }, true); return a }),
+        .then(a => { if (!a.asks) show(0, { label: firstLabel, lines: segmentList(a.raw).flatMap(g => g.lines) }, true); return a }),
       (async () => {
-        const plan = await planVersions(2, OTHER_PLAN, false)
+        const named = text => text.replace('레퍼런스 공식 그대로', firstLabel)
+        const plan = await planVersions(2, named(OTHER_PLAN), false)
         if (plan.versions) return writeApart(plan.versions, 1)
-        const both = await draft(`${stagePrompts.script}\n${OTHER_VERSIONS}`, stageSchemas.script, {}, { ask: false, rounds: 0 })
+        const both = await draft(`${stagePrompts.script}\n${named(OTHER_VERSIONS)}`, stageSchemas.script, {}, { ask: false, rounds: 0 })
         return { options: Array.isArray(both.raw.options) ? both.raw.options : [], placeholders: list(both.raw.placeholders, 120, 12), reviews: both.reviews || [] }
       })(),
     ])
@@ -836,14 +871,15 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
     const lines = normalizeLines(segmentList(a.raw).flatMap(g => g.lines).map(l => ({ part: l?.part, spoken: l?.spoken, onScreen: l?.onScreen, cites: l?.cites })))
     const rest = others.options.map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 2)
     // A version A too short to be a script is dropped rather than failing the other two with it.
-    const options = [...(lines.length >= 2 ? [{ label: '레퍼런스 공식 그대로', why: clean(a.raw.why, 200), lines, reference: true }] : []), ...rest]
+    const options = [...(lines.length >= 2 ? [{ label: firstLabel, why: clean(a.raw.why, 200), lines, reference: true }] : []), ...rest]
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
     return { value: { ...cited(options), chosen: 0, edited: null, ...reviewed([...(a.reviews || []), ...(others.reviews || [])]) }, placeholders: [...new Set([...list(a.raw.placeholders, 120, 12), ...others.placeholders])].slice(0, 12) }
   }
   // Without a reference the three versions are written apart. (A reference too short to follow sentence by sentence
   // keeps the one-call way: its first version leans on the reference inside the same draft.)
-  if (stage === 'script' && !resolved.hook && !resolved.structure) {
-    const plan = await planVersions(3)
+  const sameSubject = stage === 'script' && planWay(session) === 'same'
+  if (stage === 'script' && (sameSubject || (!resolved.hook && !resolved.structure))) {
+    const plan = await planVersions(3, sameSubject ? SAME_PLAN : '')
     if (plan.asks) return { questions: plan.asks, placeholders: [] }
     if (plan.versions) {
       const apart = await writeApart(plan.versions)
@@ -857,7 +893,7 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
   const result = await draft(stagePrompts[stage], stageSchemas[stage], {}, stage === 'script' ? (resolved.hook || resolved.structure ? { gaps: optionsContent, fix: WEAK_FIX } : { rounds: 0 }) : {})
   if (result.asks) return { questions: result.asks, placeholders: [] }
   const raw = result.raw
-  const fromReference = stage === 'script' && Boolean(resolved.hook || resolved.structure)
+  const fromReference = stage === 'script' && !sameSubject && Boolean(resolved.hook || resolved.structure)
   const placeholders = list(raw.placeholders, 120, 12)
   if (stage === 'thumbnail') {
     // Each cover names the copy principle it uses; the hint tells a first-time student what that principle does.
@@ -871,7 +907,7 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
   if (stage === 'script') {
     // With a reference, A is the version that keeps the reference's success formula.
     const options = (Array.isArray(raw.options) ? raw.options : []).map(o => ({ label: clean(o.label, 40), why: clean(o.why, 200), lines: normalizeLines(o.lines) })).filter(o => o.lines.length >= 2).slice(0, 3)
-      .map((o, i) => fromReference && i === 0 ? { ...o, label: '레퍼런스 공식 그대로', reference: true } : o)
+      .map((o, i) => fromReference && i === 0 ? { ...o, label: planWay(session) === 'adapt' ? ADAPT_LABEL : '레퍼런스 공식 그대로', reference: true } : o)
     if (!options.length) fail('STAGE_EMPTY', '대본을 만들지 못했어요. 다시 시도해주세요.', 422)
     return { value: { ...cited(options), chosen: 0, edited: null, ...reviewed(result.reviews) }, placeholders }
   }

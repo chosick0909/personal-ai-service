@@ -289,6 +289,7 @@ export default function EditDesk({ media, title, onBack, toast }) {
         {!started && <article className="st-ve-note">
           <strong>훅ai에게 통째로 맡기기</strong>
           <p>남길 말과 뺄 곳을 정하고, 자막·제목·그래픽·마무리·캡션까지 훅ai가 편집해요. 끝나면 글자와 자막, 뺄 문장은 여기에서 직접 고칠 수 있어요.</p>
+          {desk?.joined > 0 && <p className="st-pill" style={{ justifySelf: 'start' }}>함께 올린 영상 {desk.joined + 1}개를 올린 순서대로 이어서 한 편으로 편집해요 · 여기에는 첫 영상만 보여요</p>}
           <label className="st-ea-wish">원하는 느낌이 있으면 적어 주세요 (안 적어도 돼요)
             <textarea rows={3} maxLength={1000} value={text} placeholder="예: 깔끔하게, 제목은 짧게, 숫자가 나오면 크게 보여줘" onChange={e => setText(e.target.value)} /></label>
 

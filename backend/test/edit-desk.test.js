@@ -178,3 +178,32 @@ test('a video is handed over as it was uploaded, without the older editor’s ch
   await call(`/desk/jobs/${NEW}/fail`, { method: 'POST', token, body: { runId: job.runId, error: 'x' } })
   assert.equal((await call(list)).body.videos[0].state, 'failed')
 })
+
+test('several videos uploaded together are handed over as one, joined on the Mac in the order given', async t => {
+  const files = mkdtempSync(join(tmpdir(), 'desk-')), db = fakeDb(files), redis = fakeRedis()
+  const [A, B, C] = ['61111111-1111-4111-8111-111111111111', '62222222-2222-4222-8222-222222222222', '63333333-3333-4333-8333-333333333333']
+  const soon = new Date(Date.now() + 86400000).toISOString()
+  for (const [i, id] of [A, B, C].entries()) db.tables.creator_media_projects.set(id, { id, user_id: JI, status: 'uploading', original_name: `${i + 1}.mp4`, created_at: `2026-12-21T10:0${i}:00Z`, original_path: `${JI}/${id}/original`, original_expires_at: soon, duration_seconds: null, manifest: {} })
+  db.tables.creator_media_projects.set('theirs', { id: '64444444-4444-4444-8444-444444444444', user_id: 'someone-else', status: 'ready', original_name: 'x.mp4', original_path: 'x', original_expires_at: soon, manifest: {} })
+  const server = deskApp({ db, redis }).listen(0); t.after(() => server.close())
+  const origin = `http://127.0.0.1:${server.address().port}`; db.origin = origin
+  const call = async (p, { method = 'GET', body, user = JI, token } = {}) => {
+    const res = await fetch(origin + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : { 'x-user': user }) }, body: body ? JSON.stringify(body) : undefined })
+    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) }
+  }
+  const desk = id => `/api/creator-tools/studio/media/${id}/desk`, list = '/api/creator-tools/studio/edit-desk/videos'
+  const token = (await call('/api/creator-tools/studio/edit-desk/workers', { method: 'POST', body: { name: 'mini-1' } })).body.code
+  await call('/desk/claim', { method: 'POST', token, body: { free: 0 } })
+
+  assert.equal((await call(`${desk(A)}/clips`, { method: 'POST', body: { ids: ['64444444-4444-4444-8444-444444444444'] } })).status, 404, 'only my own videos')
+  const joined = await call(`${desk(A)}/clips`, { method: 'POST', body: { ids: [C, B] } })
+  assert.equal(joined.status, 200); assert.equal(joined.body.joined, 2)
+  assert.deepEqual((await call(list)).body.videos.map(v => [v.id, v.joined || 0]), [[A, 2]], 'the later clips open as the first video')
+  assert.equal((await call(`${desk(B)}/clips`, { method: 'POST', body: { ids: [A] } })).status, 409, 'a clip of another video is not joined again')
+
+  assert.equal((await call(desk(A), { method: 'POST', body: { message: '이어서 깔끔하게' } })).status, 202)
+  const { job } = (await call('/desk/claim', { method: 'POST', token, body: { free: 1 } })).body
+  assert.match(job.sourceUrl, new RegExp(`${A}/original$`))
+  assert.equal(job.moreSources.length, 2); assert.match(job.moreSources[0], new RegExp(`${C}/original$`)); assert.match(job.moreSources[1], new RegExp(`${B}/original$`))
+  assert.equal((await call(`${desk(A)}/clips`, { method: 'POST', body: { ids: [B] } })).status, 409, 'nothing is added once handed over')
+})

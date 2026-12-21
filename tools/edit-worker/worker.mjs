@@ -211,7 +211,13 @@ async function planLane() {
 const working = new Map()   // media id -> kind
 async function source(job, dir) {
   mkdirSync(dir, { recursive: true })
-  if (!existsSync(join(dir, 'source.mp4'))) { await download(job.sourceUrl, join(dir, 'source.part')); renameSync(join(dir, 'source.part'), join(dir, 'source.mp4')) }
+  if (existsSync(join(dir, 'source.mp4'))) return
+  // Several clips handed over together (job.moreSources, after the first): each is fetched, then joined into one source.
+  const more = Array.isArray(job.moreSources) ? job.moreSources : []
+  if (!more.length) { await download(job.sourceUrl, join(dir, 'source.part')); renameSync(join(dir, 'source.part'), join(dir, 'source.mp4')); return }
+  const parts = [job.sourceUrl, ...more].map((_, i) => `part${i + 1}.mp4`)
+  for (const [i, url] of [job.sourceUrl, ...more].entries()) { await download(url, join(dir, `${parts[i]}.part`)); renameSync(join(dir, `${parts[i]}.part`), join(dir, parts[i])) }
+  await node('join.mjs', dir, ...parts)
 }
 // A change to a video whose working files are not here (cleared, or made on another Mac): put the state back first.
 async function restore(job, dir) {

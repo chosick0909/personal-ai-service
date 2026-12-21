@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Upload as Tus } from 'tus-js-client'
-import { UploadCloud, Film, ArrowRight, Clock3, CheckCircle2, TriangleAlert, LoaderCircle, Scissors, Clapperboard, Eye, Download, Wand2, MessageCircle, CircleDashed, X, Play } from 'lucide-react'
+import { UploadCloud, Film, ArrowRight, Clock3, CheckCircle2, TriangleAlert, LoaderCircle, Scissors, Clapperboard, Eye, Download, Wand2, MessageCircle, CircleDashed, X, Play, ChevronUp, ChevronDown } from 'lucide-react'
 import { useStudio } from '../context'
 import { studio, when } from '../api'
 import HookLoader from '../HookLoader'
@@ -44,42 +44,70 @@ const KeepCard = () => <div className="st-ve-keep-card">
 </div>
 
 // ----- 통째로 맡기기만 있는 편집 (the accounts whose videos a Mac edits): upload, say what you want, get the finished video -----
+// 영상 여러 개 한 번에 (실무진 피드백, 2026-12-21): several clips are put up one after another and joined, in the order
+// shown, into one video before 훅ai edits it.
+const MAX_CLIPS = 10, MAX_TOTAL = 300
 function HandOverStart({ onUploaded }) {
   const { toast } = useStudio()
-  const [file, setFile] = useState(null)
+  const [files, setFiles] = useState([])
   const [drag, setDrag] = useState(false)
   const [rights, setRights] = useState(false)
   const [progress, setProgress] = useState(null)
   const [busy, setBusy] = useState(false)
   const uploadRef = useRef(null)
   useEffect(() => () => { void uploadRef.current?.abort() }, [])
-  const choose = async f => {
-    if (!f) return
-    const bad = () => toast({ kind: 'failed', title: '올릴 수 없는 영상이에요', body: '300MB 이하 MP4·MOV·WebM 영상(5분 이하)을 골라주세요.' })
-    if (!TYPES.includes(f.type) || f.size > MAX_BYTES) return bad()
-    const seconds = await secondsOf(f)
-    if (seconds !== null && seconds > 300.5) return bad()
-    setFile(f)
+  const total = files.reduce((t, f) => t + (f.seconds || 0), 0)
+  const choose = async list => {
+    const picked = [...(list || [])]
+    if (!picked.length) return
+    const bad = () => toast({ kind: 'failed', title: '올릴 수 없는 영상이 있어요', body: '300MB 이하 MP4·MOV·WebM 영상을 골라 주세요. 여러 개를 합치면 모두 합해 5분 이하여야 해요.' })
+    const next = [...files]
+    let sum = total
+    for (const f of picked) {
+      if (!TYPES.includes(f.type) || f.size > MAX_BYTES) { bad(); continue }
+      const seconds = await secondsOf(f)
+      if ((seconds || 0) + sum > MAX_TOTAL + 0.5) { bad(); continue }
+      if (next.length >= MAX_CLIPS) { toast({ kind: 'failed', title: `영상은 한 번에 ${MAX_CLIPS}개까지예요` }); break }
+      next.push({ file: f, seconds, key: `${f.name}-${f.size}-${f.lastModified}-${Math.random()}` }); sum += seconds || 0
+    }
+    setFiles(next)
   }
+  const move = (i, by) => setFiles(list => { const n = [...list], j = i + by; if (j < 0 || j >= n.length) return list; [n[i], n[j]] = [n[j], n[i]]; return n })
+  const drop = i => setFiles(list => list.filter((_, k) => k !== i))
   const start = async () => {
-    if (!file || !rights || busy) return
+    if (!files.length || !rights || busy) return
     setBusy(true)
-    try { const project = await sendVideo(file, setProgress, uploadRef); onUploaded(project.id) }
-    catch (e) { toast({ kind: 'failed', title: '영상을 올리지 못했어요', body: e.message }) } finally { setBusy(false); setProgress(null) }
+    try {
+      const ids = []
+      for (const [i, item] of files.entries()) {
+        const project = await sendVideo(item.file, p => setProgress({ i, p }), uploadRef)
+        ids.push(project.id)
+      }
+      if (ids.length > 1) await studio.deskClips(ids[0], ids.slice(1))
+      onUploaded(ids[0])
+    } catch (e) { toast({ kind: 'failed', title: '영상을 올리지 못했어요', body: e.message }) } finally { setBusy(false); setProgress(null) }
   }
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
   return <section className="st-card st-stack st-ve-start">
-    <div><h3>영상을 올리면 훅ai가 통째로 편집해요</h3><p className="st-muted">자를 곳, 자막, 화면에 올릴 글과 효과까지 훅ai가 정해서 완성 영상으로 돌려드려요.</p></div>
-    <label className={`st-ve-drop${drag ? ' is-drag' : ''}${file ? ' has-file' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); void choose(e.dataTransfer.files?.[0]) }}>
-      {file ? <Film size={40} /> : <UploadCloud size={40} />}
-      <strong>{file ? file.name : '여기를 눌러 영상 고르기'}</strong>
-      <span>{file ? `${(file.size / 1024 / 1024).toFixed(1)}MB · 다른 영상으로 바꾸려면 다시 누르세요` : '또는 영상 파일을 여기로 끌어다 놓으세요 · MP4·MOV·WebM · 5분 이하 · 300MB 이하'}</span>
-      <input type="file" accept={TYPES.join(',')} onChange={e => void choose(e.target.files?.[0])} aria-label="영상 파일" />
+    <div><h3>영상을 올리면 훅ai가 통째로 편집해요</h3><p className="st-muted">자를 곳, 자막, 화면에 올릴 글과 효과까지 훅ai가 정해서 완성 영상으로 돌려드려요. 여러 개를 올리면 순서대로 이어서 한 편으로 편집해요.</p></div>
+    <label className={`st-ve-drop${drag ? ' is-drag' : ''}${files.length ? ' has-file' : ''}`} onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); void choose(e.dataTransfer.files) }}>
+      {files.length ? <Film size={40} /> : <UploadCloud size={40} />}
+      <strong>{files.length ? `영상 ${files.length}개 · 모두 ${mmss(total)}` : '여기를 눌러 영상 고르기'}</strong>
+      <span>{files.length ? '더 넣으려면 다시 누르세요 · 아래에서 순서를 바꿀 수 있어요' : `또는 영상 파일을 여기로 끌어다 놓으세요 · 여러 개 가능(${MAX_CLIPS}개까지) · MP4·MOV·WebM · 모두 합해 5분 이하`}</span>
+      <input type="file" multiple accept={TYPES.join(',')} onChange={e => { void choose(e.target.files); e.target.value = '' }} aria-label="영상 파일" />
     </label>
+    {files.length > 0 && <ol className="st-ve-files">{files.map((item, i) => <li key={item.key}>
+      <span className="st-ve-files-n">{i + 1}</span>
+      <span className="st-ve-files-name">{item.file.name}<small>{item.seconds ? mmss(item.seconds) : ''} · {(item.file.size / 1024 / 1024).toFixed(1)}MB</small></span>
+      {files.length > 1 && <><button type="button" className="st-icon-btn" aria-label="앞으로" disabled={busy || i === 0} onClick={() => move(i, -1)}><ChevronUp size={18} /></button>
+        <button type="button" className="st-icon-btn" aria-label="뒤로" disabled={busy || i === files.length - 1} onClick={() => move(i, 1)}><ChevronDown size={18} /></button></>}
+      <button type="button" className="st-icon-btn" aria-label="빼기" disabled={busy} onClick={() => drop(i)}><X size={18} /></button>
+    </li>)}</ol>}
     <label className="st-ve-consent"><input type="checkbox" checked={rights} onChange={e => setRights(e.target.checked)} />직접 찍었거나 편집할 권한이 있는 영상이에요</label>
-    <button type="button" className="st-btn st-btn-primary st-btn-lg" disabled={!file || !rights || busy} onClick={start}>
-      {busy ? <><LoaderCircle size={20} className="st-spin" />{progress !== null ? `영상 올리는 중 ${progress}%` : '보내는 중…'}</> : <>영상 올리고 맡기러 가기<ArrowRight size={20} /></>}</button>
+    <button type="button" className="st-btn st-btn-primary st-btn-lg" disabled={!files.length || !rights || busy} onClick={start}>
+      {busy ? <><LoaderCircle size={20} className="st-spin" />{progress ? `${files.length > 1 ? `영상 ${progress.i + 1}/${files.length} ` : '영상 '}올리는 중 ${progress.p}%` : '보내는 중…'}</> : <>{files.length > 1 ? `영상 ${files.length}개 올리고 맡기러 가기` : '영상 올리고 맡기러 가기'}<ArrowRight size={20} /></>}</button>
     <ol className="st-sources-how st-ve-how">
-      <li><UploadCloud size={20} /><span><b>찍은 영상 올리기</b>자르거나 다듬지 않은 원본 그대로 올리면 돼요.</span></li>
+      <li><UploadCloud size={20} /><span><b>찍은 영상 올리기</b>자르거나 다듬지 않은 원본 그대로 올리면 돼요. 여러 개로 나눠 찍었으면 한 번에 다 올리세요.</span></li>
       <li><Wand2 size={20} /><span><b>원하는 느낌 말하기</b>말로 적거나, 이렇게 편집해 달라고 레퍼런스 영상을 골라요. 안 적어도 돼요.</span></li>
       <li><MessageCircle size={20} /><span><b>완성 영상 받고, 대화로 고치기</b>고칠 장면을 보여 주며 말하면 훅ai가 다시 편집해요. 자막 글자는 직접 고칠 수도 있어요.</span></li>
     </ol>
@@ -99,7 +127,7 @@ function HandOverList({ onOpen }) {
   return <section className="st-card st-stack"><h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Clock3 size={20} style={{ color: 'var(--st-accent)', flex: 'none' }} />최근에 올린 영상</h3>
     <div className="st-ve-recent">{videos.map(v => { const [label, Icon, tone] = STATE[v.state] || STATE.new; return <button type="button" key={v.id} onClick={() => onOpen(v.id)}>
       <Icon size={20} className={tone} />
-      <span><strong>{v.name}</strong><small>{when(v.createdAt)} · {label}{v.state === 'done' && v.n > 1 ? ` · ${v.n}차 편집본` : ''}</small></span><ArrowRight size={18} /></button> })}</div>
+      <span><strong>{v.name}</strong><small>{when(v.createdAt)} · {label}{v.joined ? ` · 영상 ${v.joined + 1}개` : ''}{v.state === 'done' && v.n > 1 ? ` · ${v.n}차 편집본` : ''}</small></span><ArrowRight size={18} /></button> })}</div>
   </section>
 }
 
