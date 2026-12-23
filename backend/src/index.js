@@ -104,6 +104,7 @@ import {
 } from './lib/request-readers.js'
 import { removeUploadedTempFile, validateUploadedFile } from './lib/upload-validation.js'
 import { createTrialRouter } from './creator-tools/demo-links.js'
+import { createProfileMakerRouter } from './creator-tools/studio/profile-routes.js'
 import {
   applyCouponToUser,
   assertEntitlementAccess,
@@ -500,6 +501,8 @@ app.use('/api/creator-ingest', createReelIngestRouter())
 app.use('/api/creator-desk', createEditDeskWorkerRouter())
 // Client trial links carry their own key; opening one signs the visitor in as the link's trial account.
 app.use('/api/trial', createTrialRouter())
+// 프로필 만들기 is open to anyone (the free taste of 훅ai); a signed-in visitor is recognised for a larger daily count.
+app.use('/api/profile-maker', createProfileMakerRouter())
 app.use('/api', requireAuth)
 app.use('/api', createCreatorRouter())
 app.use('/api', createToolHistoryRouter())

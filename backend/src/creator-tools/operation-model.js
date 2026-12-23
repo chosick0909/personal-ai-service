@@ -9,8 +9,11 @@ export function studioModel(env = process.env) {
   const model = env.CREATOR_STUDIO_MODEL?.trim()
   return model && (!model.startsWith('claude-') || env.ANTHROPIC_API_KEY?.trim()) ? model : null
 }
+// 프로필 만들기 is 훅ai's free taste of its copywriting and runs on Claude Opus whatever model the studio stages use.
+const FIXED = { 'studio-profile': 'claude-opus-5-5' }
 export function operationModel(operation, fallback, env = process.env, premiumFallback = fallback) {
   const key = `CREATOR_MODEL_${String(operation).toUpperCase().replace(/[^A-Z0-9]/g, '_')}`
+  if (FIXED[operation] && env.ANTHROPIC_API_KEY?.trim()) return env[key]?.trim() || FIXED[operation]
   if (String(operation).startsWith('studio-')) return env[key]?.trim() || studioModel(env) || premiumFallback
   if (premiumOperations.has(operation)) return env[key]?.trim() || premiumFallback
   return env[key]?.trim() || (writing.has(operation) && env.CREATOR_WRITING_MODEL?.trim()) || env.CREATOR_TEXT_MODEL || fallback

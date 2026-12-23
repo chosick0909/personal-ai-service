@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Flame, Lightbulb, FolderHeart, FileText, Wand2, BookOpen, Scissors, MessageSquareText, Sparkles, Menu, X, CheckCircle2, LoaderCircle, TriangleAlert, ArrowLeft, Sun, Moon, BookOpenCheck, SquarePen, GalleryHorizontalEnd } from 'lucide-react'
+import { Flame, Lightbulb, FolderHeart, FileText, Wand2, BookOpen, Scissors, MessageSquareText, Sparkles, Menu, X, CheckCircle2, LoaderCircle, TriangleAlert, ArrowLeft, Sun, Moon, BookOpenCheck, SquarePen, GalleryHorizontalEnd, Lock, UserRound } from 'lucide-react'
 import hookLogo from './assets/hookai-avatar.webp'
 import { useAppState } from '../store/AppState'
 import { studio } from './api'
@@ -18,6 +18,7 @@ import EditPage from './pages/EditPage'
 import PrintView from './pages/PrintView'
 import ManualPage from './pages/ManualPage'
 import CarouselsPage from './pages/CarouselsPage'
+import ProfileMaker from '../profile/ProfileMaker'
 import { UpdatePopup, Tour } from './Guide'
 import KakaoIcon, { KAKAO_CHAT } from './KakaoIcon'
 import { popupHidden, popupClosedThisVisit, tourDone } from './guideData'
@@ -30,7 +31,7 @@ const MENU = [
   ['reels', '영감 찾기', Flame], ['ideas', '주제 찾기', Lightbulb], ['references', '내 레퍼런스', FolderHeart], ['plans', '내 기획안', FileText], ['formulas', '내 공식', Wand2],
   ['library', '공식 사전', BookOpen], ['edit', '영상 편집', Scissors], ['style', '내 말투', MessageSquareText],
 ]
-const TITLES = { manual: ['사용 설명서', '화면 사진의 번호를 따라 하나씩 해보세요'], reels: ['영감 찾기', '매일 쌓이는 터진 영상. 마음에 드는 걸 분석해 보세요'], reference: ['레퍼런스 분석', ''], references: ['내 레퍼런스', '분석한 영상이 여기 모여요'],
+const TITLES = { profile: ['프로필 만들기', '팔로우할 수밖에 없는 프로필과 첫 콘텐츠 제목을 써 드려요'], manual: ['사용 설명서', '화면 사진의 번호를 따라 하나씩 해보세요'], reels: ['영감 찾기', '매일 쌓이는 터진 영상. 마음에 드는 걸 분석해 보세요'], reference: ['레퍼런스 분석', ''], references: ['내 레퍼런스', '분석한 영상이 여기 모여요'],
   ideas: ['주제 찾기', '훅ai와 대화하며 찍을 수 있을 만큼 구체적인 주제를 찾고 보관해요'], plans: ['내 기획안', '진행 중인 기획안을 이어서 만들어요'], new: ['내 기획안 만들기', '어떻게 시작할지 골라주세요'], plan: ['내 기획안', ''], formulas: ['내 공식', '저장한 후킹·전개·촬영·캡션 공식'],
   library: ['공식 사전', '터진 영상이 쓰는 공식 모음'], edit: ['영상 편집', '훅ai 피드백 · 컷 편집 · 자막 · 완성 영상 · 영상 소스'], style: ['내 말투', '훅ai가 이 말투로 써드려요'], print: ['기획안 인쇄', ''], carousels: ['캐러셀 만들기', '표지 제목부터 이미지까지 · 먼저 써 보는 기능'], carousel: ['캐러셀 만들기', ''] }
 
@@ -49,6 +50,13 @@ function WaitingBody({ body, startedAt }) {
   }, [startedAt])
   const tip = rotatingLine(ANALYSIS_TIPS, elapsed)
   return <>{body}{tip && <em className="st-toast-tip">{tip}</em>}</>
+}
+
+// An account on a 프로필 만들기 coupon (features.profileOnly) sees the whole menu, but every page other than 프로필 만들기
+// and the manual shows this instead.
+function LockedPage({ onProfile }) {
+  return <div className="st-empty st-locked"><Lock size={34} /><strong>정식 이용권 회원과 수강생에게만 열리는 기능이에요</strong>
+    <div className="st-locked-btns"><button type="button" className="st-btn st-btn-primary" onClick={onProfile}><UserRound size={18} />프로필 만들기로 가기</button></div></div>
 }
 
 export default function StudioApp() {
@@ -146,6 +154,11 @@ export default function StudioApp() {
   const trialTourShown = useRef(false)
   useEffect(() => {
     if (!features?.studio2 || route.page === 'print') return
+    // A 프로필 만들기 coupon opens on 프로필 만들기, without the tour of pages it cannot use.
+    if (features.profileOnly) {
+      if (!new URLSearchParams(window.location.search).has('p')) go('profile', {}, { replace: true })
+      return
+    }
     if (isTrial) {
       if (trialTourShown.current) return
       trialTourShown.current = true
@@ -169,7 +182,8 @@ export default function StudioApp() {
       {menuOpen && <div className="st-backdrop" onClick={() => setMenuOpen(false)} />}
       <aside className={`st-side${menuOpen ? ' is-open' : ''}`}>
         <div className="st-brand"><img src={hookLogo} alt="" /><div><strong>HookAI</strong><span>크리에이터 스튜디오</span></div></div>
-        {[...MENU, ...(features?.carouselMaker ? [['carousels', '캐러셀 만들기', GalleryHorizontalEnd]] : [])].map(([id, label, icon]) => { const Icon = icon; return <button type="button" key={id} data-tour={id} className="st-nav" aria-current={active === id ? 'page' : undefined} onClick={() => { go(id); setMenuOpen(false) }}><Icon size={22} />{label}</button> })}
+        {/* 프로필 만들기 heads the menu where it is open (features.profileMaker); a 프로필 만들기 coupon can use only it. */}
+        {[...(features?.profileMaker ? [['profile', '프로필 만들기', UserRound]] : []), ...MENU, ...(features?.carouselMaker ? [['carousels', '캐러셀 만들기', GalleryHorizontalEnd]] : [])].map(([id, label, icon]) => { const Icon = icon; const locked = features?.profileOnly && id !== 'profile'; return <button type="button" key={id} data-tour={id} className={`st-nav${locked ? ' is-locked' : ''}`} aria-current={active === id ? 'page' : undefined} onClick={() => { go(id); setMenuOpen(false) }}><Icon size={22} />{label}{locked && <Lock size={15} className="st-nav-lock" aria-label="잠김" />}</button> })}
         <div className="st-side-foot">
           <button type="button" data-tour="manual" className="st-manual-btn" aria-current={route.page === 'manual' ? 'page' : undefined} onClick={() => { go('manual'); setMenuOpen(false) }}><BookOpenCheck size={26} /><span><strong>사용 설명서</strong><small>처음이세요? 여기부터 보세요</small></span></button>
           <a className="st-kakao-btn" href={KAKAO_CHAT} target="_blank" rel="noopener noreferrer"><KakaoIcon size={22} />1:1 문의</a>
@@ -186,6 +200,8 @@ export default function StudioApp() {
         </header>
         <div className="st-content">
           {!features ? <p className="st-muted">불러오는 중…</p>
+            : route.page === 'profile' && features.profileMaker ? <ProfileMaker embedded onPlan={() => go('new')} />
+            : features.profileOnly && route.page !== 'manual' ? <LockedPage onProfile={() => go('profile')} />
             : route.page === 'reels' ? <ReelsPage />
             : route.page === 'reference' ? <ReferenceDetail shortcode={route.params.ref} />
             : route.page === 'ideas' ? <IdeasPage threadId={route.params.thread} />
@@ -203,7 +219,7 @@ export default function StudioApp() {
             : <ReelsPage />}
         </div>
       </div>
-      {route.page !== 'plan' && route.page !== 'new' && route.page !== 'carousel' && !(route.page === 'edit' && (route.params.job || route.params.video)) && <button type="button" data-tour="new" className="st-fab" aria-label="내 기획안 만들기" onClick={() => go('new')}><SquarePen size={24} /><span className="st-fab-label">내 기획안 만들기</span></button>}
+      {!features?.profileOnly && route.page !== 'plan' && route.page !== 'new' && route.page !== 'carousel' && !(route.page === 'edit' && (route.params.job || route.params.video)) && <button type="button" data-tour="new" className="st-fab" aria-label="내 기획안 만들기" onClick={() => go('new')}><SquarePen size={24} /><span className="st-fab-label">내 기획안 만들기</span></button>}
       {guide === 'popup' && <UpdatePopup onClose={() => setGuide(g => g === 'popup' ? null : g)} onTour={() => { if (route.page !== 'reels') go('reels'); setTimeout(() => setGuide('tour'), 500) }} />}
       {guide === 'tour' && <Tour onClose={() => setGuide(null)} />}
       <div className="st-toasts" aria-live="polite">{toasts.map(t => <div key={t.id} className={`st-toast st-toast-${t.kind}`}>

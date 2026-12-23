@@ -55,3 +55,33 @@ export async function reelScopeFor(db, userId, now = Date.now()) {
   return scope
 }
 export const forgetReelScopes = () => scopes.clear()
+
+// A coupon may open only 프로필 만들기 (지영 2026-12-24: the 'hyenim' coupon, 7 days). Its accounts see the studio's
+// menu but every other page is locked. As with reel_accounts above, the lock holds while every active grant of the
+// account comes from such a coupon: any regular coupon or paid plan lifts it. The codes are CREATOR_PROFILE_ONLY_COUPONS
+// (comma separated), HYENIM by default. Asked on every studio request, so the answer is kept for a minute.
+export const profileOnlyCoupons = (env = process.env) => new Set(String(env.CREATOR_PROFILE_ONLY_COUPONS ?? 'HYENIM')
+  .split(',').map(code => code.trim().toUpperCase()).filter(Boolean))
+const profileOnly = new Map()
+export async function profileOnlyFor(db, userId, now = Date.now(), env = process.env) {
+  if (!userId || isDemoUser(userId, now)) return false
+  const codes = profileOnlyCoupons(env)
+  if (!codes.size) return false
+  const kept = profileOnly.get(userId)
+  if (kept && kept.until > now) return kept.value
+  const grants = await db.from('user_entitlements').select('coupon_id,plan_type,starts_at,ends_at').eq('user_id', userId).eq('status', 'active')
+  if (grants.error) fail('CREATOR_ACCESS_UNAVAILABLE', '쿠폰 이용기간을 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 503)
+  const live = (grants.data || []).filter(g => Date.parse(g.starts_at) <= now && (g.ends_at === null || Date.parse(g.ends_at) > now))
+  const ids = [...new Set(live.map(g => g.coupon_id ?? null))]
+  let value = false
+  if (ids.length && !ids.includes(null)) {
+    const coupons = await db.from('coupons').select('id,code').in('id', ids)
+    if (coupons.error) fail('CREATOR_ACCESS_UNAVAILABLE', '쿠폰 이용기간을 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 503)
+    const rows = coupons.data || []
+    value = rows.length === ids.length && rows.every(c => codes.has(String(c.code || '').trim().toUpperCase()))
+  }
+  if (profileOnly.size > 5000) profileOnly.clear()
+  profileOnly.set(userId, { value, until: now + 60000 })
+  return value
+}
+export const forgetProfileOnly = () => profileOnly.clear()

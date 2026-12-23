@@ -1,0 +1,60 @@
+/* 프로필 만들기 (/profile): the studio's light look, one column, the result shown as an Instagram profile. */
+.pm { display:block; min-height:100vh; padding:0 20px 80px; }
+.pm > * { max-width:880px; margin-left:auto; margin-right:auto; }
+.pm-top { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
+.pm-logo { font-size:22px; font-weight:900; color:var(--st-text) !important; letter-spacing:-.02em; }
+.pm-hero { display:grid; gap:12px; justify-items:center; text-align:center; padding:28px 0 24px; }
+.pm-hero h1 { font-size:34px; line-height:1.3; }
+.pm-hero p { max-width:620px; }
+.pm-form { display:grid; gap:16px; }
+.pm-form label { display:grid; gap:6px; font-weight:700; }
+.pm-form label small { font-weight:400; color:var(--st-muted); }
+.pm-form textarea, .pm-form input { width:100%; padding:12px 14px; border:1px solid var(--st-line-strong); border-radius:12px; background:var(--st-panel); font-weight:400; resize:vertical; }
+.pm-need { margin-left:6px; font-size:12px; color:var(--st-accent-text); font-weight:700; }
+.pm-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.pm-error { color:var(--st-danger); font-weight:700; }
+.pm-quota { text-align:center; }
+.pm-result { display:grid; gap:16px; padding-top:36px; }
+.pm-result h2 { font-size:22px; margin-top:12px; }
+.pm-tabs { display:flex; gap:8px; flex-wrap:wrap; }
+.pm-tabs button { padding:10px 16px; border:1px solid var(--st-line-strong); border-radius:999px; background:var(--st-panel); font-weight:700; color:var(--st-muted); }
+.pm-tabs button.is-on { background:var(--st-accent); border-color:var(--st-accent); color:#fff; }
+.pm-take { display:grid; grid-template-columns:minmax(0,380px) minmax(0,1fr); gap:20px; align-items:start; }
+.pm-take-side { display:grid; gap:12px; }
+.pm-copies { display:flex; gap:8px; flex-wrap:wrap; }
+.pm-why p { margin-top:6px; }
+/* An Instagram profile head, drawn plainly: the copy is what is being shown. */
+.pm-phone { border:1px solid var(--st-line); border-radius:22px; background:#fff; color:#111; padding:16px 18px 14px; box-shadow:var(--st-shadow); display:grid; gap:8px; font-family:-apple-system,"Apple SD Gothic Neo","Pretendard",sans-serif; }
+.pm-phone-top strong { font-size:18px; }
+.pm-phone-head { display:flex; align-items:center; gap:18px; }
+.pm-avatar { flex:none; width:76px; height:76px; border-radius:50%; display:grid; place-items:center; font-size:28px; font-weight:800; color:#fff; background:linear-gradient(135deg,#7C5CFF,#E070C8); box-shadow:0 0 0 3px #fff, 0 0 0 5px #E070C8; }
+.pm-stats { flex:1; display:flex; justify-content:space-around; text-align:center; font-size:13px; }
+.pm-stats b { display:block; font-size:17px; }
+.pm-name { font-weight:800; font-size:15px; }
+.pm-bio { white-space:pre-line; font-size:14.5px; line-height:1.55; }
+.pm-link { color:#2a4fd6; font-size:14px; font-weight:600; }
+.pm-phone-btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:4px; }
+.pm-phone-btns span { text-align:center; padding:7px 0; border-radius:8px; background:#EFEFF2; font-weight:700; font-size:14px; }
+.pm-phone-btns span:first-child { background:#4A5DF0; color:#fff; }
+.pm-counts { display:flex; justify-content:space-between; font-size:12px; color:#888; border-top:1px dashed #e3e3e8; padding-top:8px; }
+.pm-counts .is-over { color:var(--st-danger); font-weight:700; }
+.pm-covers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.pm-cover { display:grid; gap:10px; align-content:start; }
+.pm-cover-face { aspect-ratio:9/12; border-radius:16px; display:grid; place-items:center; padding:18px; text-align:center; background:linear-gradient(160deg,#2b2540,#5a4a8a); box-shadow:var(--st-shadow); }
+.pm-cover-face span { color:#fff; font-size:22px; font-weight:900; line-height:1.35; text-shadow:0 2px 10px rgba(0,0,0,.35); word-break:keep-all; }
+.pm-cover:nth-child(2) .pm-cover-face { background:linear-gradient(160deg,#3a2a1f,#a0623d); }
+.pm-cover:nth-child(3) .pm-cover-face { background:linear-gradient(160deg,#1f3a35,#3d8a7a); }
+.pm-cover-why { display:grid; gap:6px; justify-items:start; }
+.pm-cover-why p { font-size:14px; color:var(--st-muted); }
+.pm-next { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:12px; border:2px solid var(--st-accent); background:var(--st-accent-soft); }
+.pm-next p { margin-top:4px; }
+@media (max-width:720px) {
+  .pm-hero h1 { font-size:26px; }
+  .pm-row, .pm-take, .pm-covers { grid-template-columns:1fr; }
+  .pm-cover-face { aspect-ratio:auto; min-height:180px; }
+  .pm-next { flex-direction:column; align-items:stretch; }
+}
+/* Inside the studio: the studio's own page holds it, so no outer spacing or page height. */
+.pm.pm-embedded { min-height:0; padding:0 0 40px; }
+.pm.pm-embedded > * { max-width:none; }
+.pm-embedded .pm-form { max-width:880px; }

@@ -30,6 +30,7 @@ import { AppStateProvider, useAppState } from './store/AppState'
 import { isCreatorStudioPath } from './lib/creatorRoutes'
 const CreatorTools = lazy(() => import('./components/CreatorTools'))
 const CreatorToolsDemo = lazy(() => import('./components/CreatorToolsDemo'))
+const ProfileMaker = lazy(() => import('./profile/ProfileMaker'))
 const CreatorStudio2 = lazy(() => import('./studio/StudioApp'))
 
 const TRAIT_LABELS = {
@@ -3891,6 +3892,10 @@ export default function App() {
 
   if (/^\/tools\/demo\/?$/.test(pathname)) {
     return <Suspense fallback={<div className="hk-brand hk-loading">시연 화면 준비 중…</div>}><CreatorToolsDemo /></Suspense>
+  }
+  // 프로필 만들기 is open to anyone, signed in or not.
+  if (/^\/profile\/?$/.test(pathname)) {
+    return <Suspense fallback={<div className="hk-brand hk-loading">프로필 만들기 준비 중…</div>}><ProfileMaker /></Suspense>
   }
   let content = <IntroApp />
 

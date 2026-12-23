@@ -10,13 +10,13 @@ const STUDIO_ORIGINAL_HOURS = 48
 import { enqueue } from './queue.js'
 import { completeReviewedReferenceJob } from './reference-immediate.js'
 import { CREATOR_CATEGORIES, REFERENCE_CATEGORIES, SUCCESS_REEL_CATEGORIES } from './categories.js'
-import { assertCreatorCoupon } from './access.js'
+import { assertCreatorCoupon, profileOnlyFor } from './access.js'
 import { catalogQualityEligible, instagramPostUrl } from './reference-quality.js'
 import { referencePlayback } from './reference-playback.js'
 import { registerSuccessReelRoutes, successReelsEnabled } from './success-reels-routes.js'
 import { registerStudioRoutes } from './studio/routes.js'
 import { registerMemberProfileRoutes } from './member-profile.js'
-import { studio2Enabled, carouselMakerEnabled, editFramesEnabled, macEditEnabled, macPlanEnabled, macPlanListed } from './studio/access.js'
+import { studio2Enabled, profileMakerEnabled, carouselMakerEnabled, editFramesEnabled, macEditEnabled, macPlanEnabled, macPlanListed } from './studio/access.js'
 import { planContextFor } from './studio/plan-context.js'
 
 // A direct, download-named link to the finished MP4 (older renders only have the ZIP, so a missing file gives null).
@@ -38,6 +38,11 @@ export function createCreatorRouter() {
     ? Promise.resolve(req.creatorCoupon) : assertCreatorCoupon(database(), req.auth?.userId)
   router.use(['/creator-tools', '/discovery', '/media-projects', '/reference-videos/import-link'], asyncHandler(async (req, res, next) => {
     req.creatorCoupon = await assertCreatorAccess(req)
+    // An account that came in on a 프로필 만들기 coupon (access.js, profileOnlyFor) is told what its menu shows and
+    // nothing more; 프로필 만들기 itself is /api/profile-maker, outside this guard.
+    const path = `${req.baseUrl}${req.path}`.replace(/\/+$/, '')
+    if (!/\/creator-tools\/(capabilities|access)$/.test(path) && await profileOnlyFor(database(), req.auth?.userId))
+      fail('CREATOR_PROFILE_ONLY', '정식 이용권 회원과 수강생에게만 열리는 기능이에요.', 403)
     next()
   }))
   // Asked before the coupon: its path is outside the ones the coupon check above guards.
@@ -88,7 +93,7 @@ export function createCreatorRouter() {
   }
   router.get('/creator-tools/capabilities', asyncHandler(async (req, res) => {
     const features = { ...Object.fromEntries(KINDS.map((kind) => [kind, featureEnabled(kind, req.auth.userId)])),
-      'success-reels': successReelsEnabled(req.auth.userId), studio2: studio2Enabled(req.auth.userId), carouselMaker: carouselMakerEnabled(req.auth.userId), editFrames: editFramesEnabled(req.auth.userId), macEdit: macEditEnabled(req.auth.userId), macPlan: macPlanEnabled(req.auth.userId), planDesk: macPlanListed(req.auth.userId) }
+      'success-reels': successReelsEnabled(req.auth.userId), studio2: studio2Enabled(req.auth.userId), profileOnly: await profileOnlyFor(database(), req.auth.userId), profileMaker: profileMakerEnabled(req.auth.userId), carouselMaker: carouselMakerEnabled(req.auth.userId), editFrames: editFramesEnabled(req.auth.userId), macEdit: macEditEnabled(req.auth.userId), macPlan: macPlanEnabled(req.auth.userId), planDesk: macPlanListed(req.auth.userId) }
     res.json({ features, categories: CREATOR_CATEGORIES, successReelCategories: SUCCESS_REEL_CATEGORIES, referenceCategories: REFERENCE_CATEGORIES, trendCategories: REFERENCE_CATEGORIES, limits: { maxVideoBytes: MAX_BYTES, maxVideoSeconds: 300 },
       readiness: {
         'reference-accounts': { ready: Boolean(process.env.BRIGHT_DATA_API_KEY && process.env.BRIGHT_DATA_SERP_ZONE && process.env.OPENAI_API_KEY && process.env.CREATOR_REDIS_URL), message: '공개 계정 검색·프로필 조회 서비스 미연결입니다. 공급자 연결 후 사용할 수 있습니다.' },

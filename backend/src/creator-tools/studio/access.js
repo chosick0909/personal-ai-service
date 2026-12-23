@@ -61,3 +61,12 @@ export function macEditEnabled(userId, env = process.env) {
   const listed = value.split(',').map(id => id.trim()).filter(Boolean)
   return [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
 }
+
+// 프로필 만들기 is tried on 지영's account first (지영 2026-12-24: deployed to her account only, to try the real service),
+// then the accounts listed in CREATOR_PROFILE_MAKER_IDS; 'all' opens it to everyone, visitors without an account too.
+export function profileMakerEnabled(userId, env = process.env) {
+  const value = String(env.CREATOR_PROFILE_MAKER_IDS || '').trim()
+  if (value === 'all') return true
+  const listed = value.split(',').map(id => id.trim()).filter(Boolean)
+  return Boolean(userId) && [...DEFAULT_PREVIEW_USER_IDS, ...listed].includes(userId)
+}

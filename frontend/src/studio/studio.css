@@ -1238,3 +1238,9 @@ html.st-html body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .st-ve-files-name { flex:1; min-width:0; display:grid; gap:2px; font-weight:700; overflow-wrap:anywhere; }
 .st-ve-files-name small { font-weight:400; color:var(--st-muted); }
 .st-ve-files .st-icon-btn { width:36px; height:36px; }
+/* 프로필 만들기 coupon (features.profileOnly): the other pages stay in the menu, marked locked. */
+.st-nav.is-locked { color:var(--st-muted); }
+.st-nav-lock { margin-left:auto; flex:none; opacity:.7; }
+.st-locked { gap:12px; }
+.st-locked svg:first-child { color:var(--st-muted); }
+.st-locked-btns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:6px; }
