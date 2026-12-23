@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, Copy, LoaderCircle, Sparkles, Wand2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Copy, LoaderCircle, RefreshCw, Sparkles, Wand2 } from 'lucide-react'
 import { apiFetch } from '../lib/api'
 import '../studio/studio.css'
 import './profile.css'
@@ -37,8 +37,10 @@ function ProfilePreview({ profile, nickname, goal, limits }) {
 
 // embedded: shown inside the studio (its menu, title and sign-in are the studio's); onPlan opens the studio's new plan.
 export default function ProfileMaker({ embedded = false, onPlan }) {
-  const [form, setForm] = useState({ about: '', topic: '', nickname: '', goal: '' })
   const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(KEEP) || 'null') } catch { return null } })
+  const [form, setForm] = useState(() => ({ about: '', topic: '', nickname: '', goal: '', ...(result?.input || {}) }))
+  // Two pages: the form, and the result (shown once there is one, until the visitor goes back to edit).
+  const [view, setView] = useState(() => result ? 'result' : 'form')
   const [pick, setPick] = useState(0)
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(0)
@@ -46,12 +48,13 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
   const [quota, setQuota] = useState(null)
   const top = useRef(null)
   useEffect(() => { if (!embedded) document.title = '프로필 만들기 · 훅ai'; apiFetch('/api/profile-maker', { timeoutMs: 15000 }).then(r => r.json()).then(setQuota).catch(() => {}) }, [])
-  useEffect(() => { if (!busy) return; setStep(0); const t = setInterval(() => setStep(s => Math.min(STEPS.length - 1, s + 1)), 9000); return () => clearInterval(t) }, [busy])
+  useEffect(() => { if (!busy) return; setStep(0); const t = setInterval(() => setStep(s => Math.min(STEPS.length - 1, s + 1)), 12000); return () => clearInterval(t) }, [busy])
+  const go = next => { setView(next); setTimeout(() => top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30) }
   const set = key => e => setForm(f => ({ ...f, [key]: e.target.value }))
   const ready = form.about.trim().length >= 2 && form.topic.trim().length >= 2 && !busy && quota?.left !== 0
   const make = async () => {
     if (!ready) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); go('form')
     try {
       const response = await apiFetch('/api/profile-maker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form), timeoutMs: 300000 })
       const payload = await response.json().catch(() => ({}))
@@ -59,7 +62,7 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
       const value = { ...payload, input: form }
       setResult(value); setPick(0); setQuota(q => q ? { ...q, left: payload.left ?? q.left } : q)
       try { sessionStorage.setItem(KEEP, JSON.stringify(value)) } catch { /* private mode */ }
-      setTimeout(() => top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+      go('result')
     } catch { setError('연결이 끊겼어요. 잠시 후 다시 시도해 주세요.') } finally { setBusy(false) }
   }
   const profile = result?.profiles?.[pick]
@@ -69,63 +72,92 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
     <div className="st-empty"><strong>프로필 만들기는 곧 열려요</strong><span>조금만 기다려 주세요.</span><a className="st-btn" href="/">홈으로</a></div></main>
   // The studio sends a visitor who is not signed in through its own sign-in and back.
   const studio = '/studio?p=new'
+  const quotaText = quota && !quota.unlimited ? (quota.left > 0 ? `오늘 ${quota.left}번 더 만들 수 있어요` : '오늘 만들 수 있는 3번을 다 썼어요. 내일 다시 만들어 주세요.') : ''
   const Shell = embedded ? 'div' : 'main'
+  const input = result?.input || form
   return <Shell className={embedded ? 'pm pm-embedded' : 'st pm'} style={embedded ? undefined : { gridTemplateColumns: '1fr' }}>
-    {!embedded && <><header className="pm-top"><a href="/" className="pm-logo">훅ai</a><a className="st-btn st-btn-sm" href="/studio">{quota?.signedIn ? '스튜디오로 가기' : '로그인'}</a></header>
-    <section className="pm-hero">
-      <span className="st-pill"><Sparkles size={14} />무료 · 가입 없이</span>
-      <h1>팔로우할 수밖에 없는 프로필,<br />훅ai가 써 드려요</h1>
-      <p className="st-muted">나를 소개하는 말과 올리는 콘텐츠만 적으면, 50만 조회를 넘긴 계정들의 프로필 감각으로 이름 칸·소개글과 첫 콘텐츠 제목까지 바로 써 드려요.</p>
-    </section></>}
+    {!embedded && <header className="pm-top"><a href="/" className="pm-logo">훅ai</a><a className="st-btn st-btn-sm" href="/studio">{quota?.signedIn ? '스튜디오로 가기' : '로그인'}</a></header>}
+    <div ref={top} className="pm-anchor" />
 
-    <section className="st-card pm-form">
-      <label><span>나를 소개해 주세요<span className="pm-need">필수</span></span>
-        <textarea rows={4} maxLength={600} value={form.about} onChange={set('about')} placeholder="예: 아이 둘 키우는 워킹맘이고 영양사로 8년 일했어요. 퇴근하고 30분 안에 만드는 집밥을 올려요." /></label>
-      <label><span>어떤 콘텐츠를 올리나요?<span className="pm-need">필수</span></span>
-        <input maxLength={300} value={form.topic} onChange={set('topic')} placeholder="예: 30분 집밥 레시피, 아이 식단" /></label>
-      <div className="pm-row">
-        <label><span>부르는 이름 <small>(있으면)</small></span><input maxLength={30} value={form.nickname} onChange={set('nickname')} placeholder="예: 집밥쌤" /></label>
-        <label><span>프로필 링크로 보낼 곳 <small>(있으면)</small></span><input maxLength={200} value={form.goal} onChange={set('goal')} placeholder="예: 무료 식단표, 공구, 강의 신청" /></label>
-      </div>
-      <p className="st-muted st-small">적은 사실만 씁니다. 연차·숫자·성과는 적어 주셔야 들어가요.</p>
-      {error && <p className="pm-error">{error}</p>}
-      <button type="button" className="st-btn st-btn-primary st-btn-lg" disabled={!ready} onClick={make}>
-        {busy ? <><LoaderCircle size={20} className="st-spin" />{STEPS[step]}</> : <><Wand2 size={20} />{result ? '다시 만들기' : '프로필 만들기'}</>}</button>
-      {quota && !quota.unlimited && <p className="st-muted st-small pm-quota">{quota.left > 0 ? `오늘 ${quota.left}번 더 만들 수 있어요` : '오늘 만들 수 있는 3번을 다 썼어요. 내일 다시 만들어 주세요.'}</p>}
-    </section>
+    {view === 'form' && <div className="pm-page pm-page-form">
+      <section className="pm-hero">
+        <span className="st-pill"><Sparkles size={14} />{embedded ? '프로필 만들기' : '무료 · 가입 없이'}</span>
+        <h1>팔로우할 수밖에 없는 프로필,<br />훅ai가 써 드려요</h1>
+        <p className="st-muted">나를 소개하는 말과 올리는 콘텐츠만 적으면, 50만 조회를 넘긴 계정들의 프로필 감각으로 이름 칸·소개글과 첫 콘텐츠 제목까지 써 드려요.</p>
+      </section>
 
-    {profile && <section className="pm-result" ref={top}>
-      <h2>훅ai가 쓴 프로필 3안</h2>
-      <div className="pm-tabs" role="tablist">{result.profiles.map((p, i) => <button key={i} type="button" role="tab" aria-selected={pick === i} className={pick === i ? 'is-on' : ''} onClick={() => setPick(i)}>{i + 1}안 · {p.label}</button>)}</div>
-      <div className="pm-take">
-        <ProfilePreview profile={profile} nickname={result.input?.nickname} goal={result.input?.goal} limits={result.limits || { name: 30, bio: 150 }} />
-        <div className="pm-take-side">
-          <div className="st-card pm-why"><strong>이 프로필을 보면 팔로우하게 되는 이유</strong><p>{profile.why}</p></div>
-          {(profile.nameWhy || profile.lineWhys?.length > 0) && <div className="st-card pm-lines">
-            <strong>한 줄씩, 왜 이렇게 썼는지</strong>
-            <ol>
-              {profile.nameWhy && <li><span className="pm-line-text"><em>이름 칸</em>{profile.name}</span><p>{profile.nameWhy}</p></li>}
-              {profile.lines.map((line, i) => profile.lineWhys?.[i] ? <li key={i}><span className="pm-line-text"><em>{i + 1}줄</em>{line}</span><p>{profile.lineWhys[i]}</p></li> : null)}
-            </ol>
-          </div>}
-          <div className="pm-copies"><CopyButton text={profile.name} label="이름 칸 복사" /><CopyButton text={profile.lines.join('\n')} label="소개글 복사" /></div>
-          {profile.nameMade && <p className="st-muted st-small">부르는 이름은 훅ai가 지었어요. 쓰고 있는 이름이 있으면 바꿔 넣으세요.</p>}
-          <p className="st-muted st-small">인스타그램 → 프로필 편집 → '이름'과 '소개'에 붙여 넣으면 돼요.</p>
+      {busy ? <section className="st-card pm-wait" aria-live="polite">
+        <LoaderCircle size={32} className="st-spin" />
+        <strong>훅ai가 프로필을 쓰고 있어요</strong>
+        <ol>{STEPS.map((text, i) => <li key={i} className={i < step ? 'is-done' : i === step ? 'is-now' : ''}>{i < step ? <Check size={16} /> : <span className="pm-dot" />}{text}</li>)}</ol>
+        <p className="st-muted st-small">이 화면을 그대로 두면 결과 화면으로 넘어가요.</p>
+      </section> : <section className="st-card pm-form">
+        <label><span><span>나를 소개해 주세요</span><span className="pm-need">필수</span></span>
+          <textarea rows={4} maxLength={600} value={form.about} onChange={set('about')} placeholder="예: 아이 둘 키우는 워킹맘이고 영양사로 8년 일했어요. 퇴근하고 30분 안에 만드는 집밥을 올려요." /></label>
+        <label><span><span>어떤 콘텐츠를 올리나요?</span><span className="pm-need">필수</span></span>
+          <input maxLength={300} value={form.topic} onChange={set('topic')} placeholder="예: 30분 집밥 레시피, 아이 식단" /></label>
+        <div className="pm-row">
+          <label><span><span>부르는 이름</span><small>(있으면)</small></span><input maxLength={30} value={form.nickname} onChange={set('nickname')} placeholder="예: 집밥쌤" /></label>
+          <label><span><span>프로필 링크로 보낼 곳</span><small>(있으면)</small></span><input maxLength={200} value={form.goal} onChange={set('goal')} placeholder="예: 무료 식단표, 공구, 강의 신청" /></label>
         </div>
-      </div>
+        <p className="st-muted st-small">적은 사실만 씁니다. 연차·숫자·성과는 적어 주셔야 들어가요.</p>
+        {error && <p className="pm-error">{error}</p>}
+        <div className="pm-form-actions">
+          <button type="button" className="st-btn st-btn-primary st-btn-lg" disabled={!ready} onClick={make}><Wand2 size={20} />프로필 만들기</button>
+          {result && <button type="button" className="st-btn st-btn-lg" onClick={() => go('result')}>지난 결과 보기<ArrowRight size={18} /></button>}
+        </div>
+        {quotaText && <p className="st-muted st-small pm-quota">{quotaText}</p>}
+      </section>}
+    </div>}
 
-      <h2>이 계정에서 먼저 올릴 콘텐츠</h2>
-      <p className="st-muted">프로필이 한 약속을 첫 콘텐츠로 증명하는 주제예요. 썸네일에 그대로 쓸 수 있게 썼어요.</p>
-      <div className="pm-covers">{result.titles.map((t, i) => <article key={i} className="pm-cover">
-        <div className="pm-cover-face"><span>{t.title}</span></div>
-        <div className="pm-cover-why"><span className="st-pill">{t.principle}</span><p>{t.why}</p><CopyButton text={t.title} label="제목 복사" /></div>
-      </article>)}</div>
+    {view === 'result' && profile && <div className="pm-page pm-page-result">
+      <section className="pm-summary">
+        <div className="pm-summary-text">
+          <span className="st-pill"><Sparkles size={14} />{result.field ? `${result.field} 분야로 읽었어요` : '프로필 만들기 결과'}</span>
+          <p><strong>{input.topic}</strong><span className="st-muted"> · {input.about}</span></p>
+        </div>
+        <div className="pm-summary-actions">
+          <button type="button" className="st-btn st-btn-sm" onClick={() => go('form')}><ArrowLeft size={16} />다시 입력하기</button>
+          <button type="button" className="st-btn st-btn-sm" disabled={!ready} onClick={make}><RefreshCw size={16} />같은 내용으로 다시 만들기</button>
+        </div>
+      </section>
+      {quotaText && <p className="st-muted st-small pm-quota-right">{quotaText}</p>}
+
+      <section className="st-card pm-block">
+        <header className="pm-block-head"><span className="pm-step">1</span><div><h2>프로필 3안</h2><p className="st-muted">세 안은 팔로우할 이유를 서로 다른 데서 찾았어요. 마음에 드는 안을 골라 복사해 쓰세요.</p></div></header>
+        <div className="pm-tabs" role="tablist">{result.profiles.map((p, i) => <button key={i} type="button" role="tab" aria-selected={pick === i} className={pick === i ? 'is-on' : ''} onClick={() => setPick(i)}>{i + 1}안 · {p.label}</button>)}</div>
+        <div className="pm-take">
+          <div className="pm-take-left">
+            <ProfilePreview profile={profile} nickname={result.input?.nickname} goal={result.input?.goal} limits={result.limits || { name: 30, bio: 150 }} />
+            <div className="pm-copies"><CopyButton text={profile.name} label="이름 칸 복사" /><CopyButton text={profile.lines.join('\n')} label="소개글 복사" /></div>
+            <p className="st-muted st-small">인스타그램 → 프로필 편집 → '이름'과 '소개'에 붙여 넣으면 돼요.{profile.nameMade ? ' 부르는 이름은 훅ai가 지었어요. 쓰고 있는 이름이 있으면 바꿔 넣으세요.' : ''}</p>
+          </div>
+          <div className="pm-take-side">
+            <div className="pm-why"><strong>이 프로필을 보면 팔로우하게 되는 이유</strong><p>{profile.why}</p></div>
+            {(profile.nameWhy || profile.lineWhys?.length > 0) && <div className="pm-lines">
+              <strong>한 줄씩, 왜 이렇게 썼는지</strong>
+              <ol>
+                {profile.nameWhy && <li><span className="pm-line-text"><em>이름 칸</em>{profile.name}</span><p>{profile.nameWhy}</p></li>}
+                {profile.lines.map((line, i) => profile.lineWhys?.[i] ? <li key={i}><span className="pm-line-text"><em>{i + 1}줄</em>{line}</span><p>{profile.lineWhys[i]}</p></li> : null)}
+              </ol>
+            </div>}
+          </div>
+        </div>
+      </section>
+
+      <section className="st-card pm-block">
+        <header className="pm-block-head"><span className="pm-step">2</span><div><h2>먼저 올릴 콘텐츠 제목</h2><p className="st-muted">프로필이 한 약속을 첫 콘텐츠로 증명하는 주제예요. 썸네일에 그대로 쓸 수 있게 썼어요.</p></div></header>
+        <div className="pm-covers">{result.titles.map((t, i) => <article key={i} className="pm-cover">
+          <div className="pm-cover-face"><span>{t.title}</span></div>
+          <div className="pm-cover-why"><span className="st-pill">{t.principle}</span><p>{t.why}</p><CopyButton text={t.title} label="제목 복사" /></div>
+        </article>)}</div>
+      </section>
 
       <div className="st-card pm-next">
         <div><strong>이 제목으로 대본까지 받아 보세요</strong>
           <p className="st-muted">훅ai 스튜디오는 같은 카피 감각으로 첫 문장, 촬영 대본, 캡션까지 한 편을 통째로 기획해요.</p></div>
         {onPlan ? <button type="button" className="st-btn st-btn-primary st-btn-lg" onClick={onPlan}>훅ai로 첫 릴스 기획하기<ArrowRight size={20} /></button> : <a className="st-btn st-btn-primary st-btn-lg" href={studio}>훅ai로 첫 릴스 기획하기<ArrowRight size={20} /></a>}
       </div>
-    </section>}
+    </div>}
   </Shell>
 }
