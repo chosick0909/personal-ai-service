@@ -86,7 +86,7 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
       <section className="pm-hero">
         <HookAvatar size={64} />
         <h1>보자마자 팔로우하게 되는<br /><em>인스타 프로필, 훅ai가 써 드려요</em></h1>
-        <p className="pm-sub">나를 소개하는 말과 올리는 콘텐츠만 적어 주세요. 50만 조회를 넘긴 계정들의 프로필을 분야별로 읽은 훅ai가 이름 칸·소개글과 첫 콘텐츠 제목까지 써 드려요.</p>
+        <p className="pm-sub">나를 소개하는 말과 올리는 콘텐츠만 적어 주세요. 50만 조회를 넘긴 계정들의 프로필을 분야별로 학습한 훅ai가 이름 칸·소개글과 첫 콘텐츠 제목까지 써 드려요.</p>
         <ul className="pm-gets">{GETS.map(([Icon, text]) => <li key={text}><Icon size={16} />{text}</li>)}</ul>
       </section>
 
