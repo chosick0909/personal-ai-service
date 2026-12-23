@@ -6,7 +6,7 @@ import { createProfileMakerRouter, visitorAddress } from '../src/creator-tools/s
 import { operationModel } from '../src/creator-tools/operation-model.js'
 
 const good = () => ({ field: '살림', check: { unprovidedFacts: [] },
-  profiles: ['근거', '공감', '결과'].map(label => ({ label, name: '흥주부 | 18년차 주부의 살림템 추천', nameMade: false, lines: ['🏠 18년차 주부가 직접 써보고 남긴 살림템만', '🙌 부지런하지 않아도 따라 하는 쉬운 살림', '✅ 써보고 괜찮은 것만 골라 공구로 열어요', '👇 지금 진행 중인 공구는 여기서'], why: '믿을 만해서' })),
+  profiles: ['근거', '공감', '결과'].map(label => ({ label, name: '흥주부 | 18년차 주부의 살림템 추천', nameMade: false, nameWhy: '검색어', lines: ['🏠 18년차 주부가 직접 써보고 남긴 살림템만', '🙌 부지런하지 않아도 따라 하는 쉬운 살림', '✅ 써보고 괜찮은 것만 골라 공구로 열어요', '👇 지금 진행 중인 공구는 여기서'], lineWhys: ['a', 'b', 'c', 'd'], why: '믿을 만해서' })),
   titles: [{ title: '살림 귀찮은 사람만 보세요..', principle: '대상 콕 집기', why: '나 얘기' }, { title: '18년차 주부가 정착한 살림템', principle: '증거 보여주기', why: '믿음' }, { title: '귀찮은 날에도 되는 쉬운 살림법', principle: '핵심 한 줄', why: '쓸모' }] })
 const material = { successProfiles: {}, successCovers: {}, coverLessons: null }
 
@@ -18,6 +18,8 @@ test('a profile within Instagram limits passes; a long bio, a long name, a missi
   assert.ok(profileProblems(name).some(p => p.includes('30')))
   const three = good(); three.profiles[2].lines.pop()
   assert.ok(profileProblems(three).length > 0)
+  const why = good(); why.profiles[0].lineWhys.pop()
+  assert.ok(profileProblems(why).some(p => p.includes('설명')))
   const fact = good(); fact.check.unprovidedFacts = ['누적 판매 1만 개']
   assert.ok(profileProblems(fact).some(p => p.includes('누적 판매')))
   assert.ok(bioOf(['🏠 가']).length <= BIO_MAX)

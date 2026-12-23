@@ -58,3 +58,10 @@
 .pm.pm-embedded { min-height:0; padding:0 0 40px; }
 .pm.pm-embedded > * { max-width:none; }
 .pm-embedded .pm-form { max-width:880px; }
+/* The reason for each line: the line as written, then why, from how the field's success accounts write and whom it moves. */
+.pm-lines ol { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:14px; }
+.pm-lines li { display:grid; gap:4px; padding-top:12px; border-top:1px solid var(--st-line); }
+.pm-lines li:first-child { border-top:0; padding-top:0; }
+.pm-line-text { font-weight:700; color:var(--st-text); }
+.pm-line-text em { font-style:normal; display:inline-block; margin-right:8px; padding:1px 8px; border-radius:999px; background:var(--st-accent-soft); color:var(--st-accent-text); font-size:12px; font-weight:700; vertical-align:2px; }
+.pm-lines p { font-size:14.5px; line-height:1.6; color:var(--st-muted); }

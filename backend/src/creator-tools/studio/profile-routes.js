@@ -58,7 +58,7 @@ export function createProfileMakerRouter({ redis: givenRedis, db: givenDb, make 
   }))
   router.post('/', asyncHandler(async (req, res) => {
     const input = profileInput(req.body)
-    if (input.about.length < 5) fail('PROFILE_ABOUT_REQUIRED', '나를 소개하는 말을 한두 문장 적어 주세요.')
+    if (input.about.length < 2) fail('PROFILE_ABOUT_REQUIRED', '나를 소개하는 말을 한두 문장 적어 주세요.')
     if (input.topic.length < 2) fail('PROFILE_TOPIC_REQUIRED', '어떤 콘텐츠를 올리는지 적어 주세요.')
     if (!hasAnthropicConfig(env)) fail('PROFILE_NOT_READY', '지금은 프로필을 만들 수 없어요. 잠시 후 다시 시도해 주세요.', 503)
     const r = givenRedis || sharedRedis(), limits = profileLimits(env), userId = await signedIn(req), today = day()

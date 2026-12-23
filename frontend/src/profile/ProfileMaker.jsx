@@ -48,7 +48,7 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
   useEffect(() => { if (!embedded) document.title = '프로필 만들기 · 훅ai'; apiFetch('/api/profile-maker', { timeoutMs: 15000 }).then(r => r.json()).then(setQuota).catch(() => {}) }, [])
   useEffect(() => { if (!busy) return; setStep(0); const t = setInterval(() => setStep(s => Math.min(STEPS.length - 1, s + 1)), 9000); return () => clearInterval(t) }, [busy])
   const set = key => e => setForm(f => ({ ...f, [key]: e.target.value }))
-  const ready = form.about.trim().length >= 5 && form.topic.trim().length >= 2 && !busy && quota?.left !== 0
+  const ready = form.about.trim().length >= 2 && form.topic.trim().length >= 2 && !busy && quota?.left !== 0
   const make = async () => {
     if (!ready) return
     setBusy(true); setError('')
@@ -101,6 +101,13 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
         <ProfilePreview profile={profile} nickname={result.input?.nickname} goal={result.input?.goal} limits={result.limits || { name: 30, bio: 150 }} />
         <div className="pm-take-side">
           <div className="st-card pm-why"><strong>이 프로필을 보면 팔로우하게 되는 이유</strong><p>{profile.why}</p></div>
+          {(profile.nameWhy || profile.lineWhys?.length > 0) && <div className="st-card pm-lines">
+            <strong>한 줄씩, 왜 이렇게 썼는지</strong>
+            <ol>
+              {profile.nameWhy && <li><span className="pm-line-text"><em>이름 칸</em>{profile.name}</span><p>{profile.nameWhy}</p></li>}
+              {profile.lines.map((line, i) => profile.lineWhys?.[i] ? <li key={i}><span className="pm-line-text"><em>{i + 1}줄</em>{line}</span><p>{profile.lineWhys[i]}</p></li> : null)}
+            </ol>
+          </div>}
           <div className="pm-copies"><CopyButton text={profile.name} label="이름 칸 복사" /><CopyButton text={profile.lines.join('\n')} label="소개글 복사" /></div>
           {profile.nameMade && <p className="st-muted st-small">부르는 이름은 훅ai가 지었어요. 쓰고 있는 이름이 있으면 바꿔 넣으세요.</p>}
           <p className="st-muted st-small">인스타그램 → 프로필 편집 → '이름'과 '소개'에 붙여 넣으면 돼요.</p>
