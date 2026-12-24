@@ -456,15 +456,24 @@ const ADAPT_VERSION = adaptGuide(REFERENCE_VERSION), ADAPT_FLOW_VERSION = adaptG
 // seconds on the Mac, one alone 40 to 65), and a rewrite of several did the same.  What the single call gave for free,
 // versions that differ from each other, is settled first in a short call: each writer is handed its own shape and told
 // what the others have.
-const versionPlanSchema = obj({ questions: arr(obj({ key: str, question: str, chips: arr(str) })), versions: arr(obj({ label: str, formula: str, opening: str, flow: str, why: str })) })
+const versionPlanSchema = obj({ questions: arr(obj({ key: str, question: str, chips: arr(str) })), versions: arr(obj({ viewer: str, format: str, proof: str, action: str, formula: str, opening: str, flow: str, label: str, why: str })) })
 // The name a version carries on the student's screen: a tag that tells the three versions apart (지영, 2026-12-14:
 // "그냥 a, b, c안을 구분하는 이름표 정도").  Asked for as "the way it unfolds, in short", it came back as the writer's
 // working note, two steps of construction chained together ("내 실수 고백에서 순서로"); asked to say what reel the
 // version becomes, it came back as a whole line (22 to 26 characters).  A tag names one thing, briefly.
 const LABEL_RULE = `label은 수강생 화면에서 안들을 구분해 주는 이름표입니다. 이 안이 다른 안들과 갈리는 점 하나를 이번 소재의 말로 짧게 부르는 이름이고(띄어쓰기를 넣어 열두 자를 넘지 않음), 문장이나 설명이 아닙니다. 만드는 순서를 이어 적지 않습니다(무엇을 한 다음 무엇을 하는지는 이름표에 담지 않음).`
-const versionPlanPrompt = count => `'대본' 단계의 첫 일입니다. 대본 ${count}안을 따로 동시에 쓰기 전에, 각 안이 어떤 짜임으로 서로 다른 영상이 될지 먼저 정합니다. 대본 문장은 여기서 쓰지 않습니다.
-- versions에 ${count}안을 담습니다. provenFormulas와 storyTemplates에서 이번 소재와 고른 썸네일(thumbnail)의 약속에 맞는 서로 다른 공식을 안마다 하나씩 고릅니다. 두 안이 같은 공식이나 같은 첫 문장 유형을 쓰지 않고, 전개의 순서도 서로 다르게 합니다. 수강생이 준 사실·경험(brief, topic.facts, answers)이 가장 잘 사는 짜임부터 고릅니다. 그 사실·경험은 어느 안에서나 쓸 수 있습니다: 안을 가르는 것은 재료가 아니라 짜임입니다.
-- formula: 고른 공식이나 틀의 이름. opening: 이 안의 첫 문장이 쓰는 유형과 그것이 시청자에게 하는 일 한 줄(문장 자체는 쓰지 않음). flow: 첫 문장 뒤의 전개를 구간 순서대로 한두 줄. why: 어떤 시청자에게 맞는지 한 줄.
+// What makes versions differ is whose worry each one answers, not the order it tells the same thing in: planned by
+// formula, opening and flow alone, versions came out as one video told in another order, all asking to be saved (58
+// versions of real plans read on 2026-12-24, after the client's V4 guide).
+const VERSION_AIM = `viewer: 이 안이 말을 거는 사람과, 그 사람이 이 주제에서 지금 걸려 있는 고민 하나(바라는 것, 또는 하고 싶은데 막거나 망설이게 하는 것). 수강생이 볼 사람을 정해 두었으면 그 사람들 안에서 고민을 나눕니다. 안마다 고민이 다르고, 고민이 다르면 영상이 주는 답의 무게중심도 달라집니다. 말하는 순서만 바꾼 것은 다른 안이 아닙니다. 어느 안이든 고른 썸네일(thumbnail)의 약속에 답하고, 수강생의 주제를 일부로 좁히지 않습니다.
+- format: 그 고민을 가장 잘 풀어 주는 영상의 방식. 이 영상이 하려는 일에서 출발합니다: 알려 주는 영상이면 따라 할 수 있게, 상품을 권하는 영상이면 고르고 쓰는 모습이 그려지게, 화자의 일을 알리는 영상이면 그 사람의 판단과 기준이 보이게, 화자라는 사람을 알리는 영상이면 겪은 일이 보이게 하는 방식을 고릅니다.
+- proof: 그 사람이 '정말 그렇네' 하고 믿게 할 것. 화면에서 바로 보여 줄 수 있는 시연·비교·과정이나, 주어진 사실·경험에서 고릅니다.
+- action: 고민이 풀린 그 사람에게 부탁할 행동 하나. 두 가지를 부탁하면 어느 것도 하지 않으므로, 여러 행동을 이어 적지 않고 가장 바라는 하나만 고릅니다. 수강생이 바라는 행동(brief·topic.facts·answers)이 있으면 그것이고, 없으면 이 사람의 고민이 풀린 바로 다음에 할 법한 행동입니다. 고민이 다르면 다음 행동도 달라질 수 있습니다. 수강생이 주겠다고 하지 않은 자료나 서비스를 새로 약속하지 않습니다.`
+const versionPlanPrompt = count => `'대본' 단계의 첫 일입니다. 대본 ${count}안을 따로 동시에 쓰기 전에, 각 안이 누구의 어떤 고민을 푸는 서로 다른 영상이 될지 먼저 정합니다. 대본 문장은 여기서 쓰지 않습니다.
+- versions에 ${count}안을 담습니다. 안마다 아래 네 가지를 먼저 정하고, 그다음에 짜임(formula·opening·flow)을 정합니다.
+- ${VERSION_AIM}
+- 짜임은 그 네 가지에서 나옵니다. provenFormulas와 storyTemplates에서 이번 소재와 고른 썸네일(thumbnail)의 약속에 맞는 서로 다른 공식을 안마다 하나씩 고릅니다. 두 안이 같은 공식이나 같은 첫 문장 유형을 쓰지 않고, 전개의 순서도 서로 다르게 합니다. 수강생이 준 사실·경험(brief, topic.facts, answers)이 가장 잘 사는 짜임부터 고릅니다. 그 사실·경험은 어느 안에서나 쓸 수 있습니다: 안을 가르는 것은 재료가 아니라 누구의 어떤 고민을 푸는가입니다.
+- formula: 고른 공식이나 틀의 이름. opening: 이 안의 첫 문장이 쓰는 유형과 그것이 시청자에게 하는 일 한 줄(문장 자체는 쓰지 않음). flow: 첫 문장 뒤의 전개를 구간 순서대로 한두 줄(고민의 답을 주는 자리와 proof를 보여 주는 자리가 들어 있음). why: 어떤 시청자에게 맞는지 한 줄.
 - ${LABEL_RULE}
 ${PROVEN_NOTE}`
 const OTHER_PLAN = `'레퍼런스 공식 그대로' 안은 따로 쓰고 있습니다. 여기서 정하는 안들은 레퍼런스(sources)와 다른 첫 문장 유형과 다른 전개로 정합니다.`
@@ -491,7 +500,8 @@ const FILMING_RULES = `확정된 대본(script)을 그대로 찍을 수 있게 �
 // held for every version stays word for word, and what spoke of three versions, of asking, or of the version that
 // follows a reference (written by REFERENCE_VERSION) is not here.
 const ONE_VERSION_PROMPT = `'대본' 단계입니다. 이 영상의 대본은 세 안이고, 안마다 따로 동시에 쓰고 있습니다. 이번에는 그중 versionPlan.write에 정해 둔 한 안을 첫 문장부터 마무리까지 전체 대본으로 씁니다(options에는 이 한 안만 담습니다). 이 안은 첫 문장(part hook, 영상 첫 3~5초에 말하는 1~3줄)으로 시작하고, 첫 문장은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다.
-- 이 안의 짜임은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)입니다. 전개는 그 공식을 이번 소재와 약속에 맞춰 구간 순서대로 풀어 둔 것이므로, 그 순서대로 씁니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로, 그 안들의 첫 문장 유형·전개와 겹치지 않게 씁니다.
+- 이 안은 versionPlan.write.viewer에 적힌 사람의 고민 하나를 처음부터 끝까지 풉니다. format의 방식으로 풀고, 본문에서 그 고민의 답을 분명히 주며, proof를 실제로 보여 주거나 말합니다.
+- 이 안의 짜임은 versionPlan.write의 공식(formula)·첫 문장 유형(opening)·전개(flow)입니다. 전개는 그 공식을 이번 소재와 약속에 맞춰 구간 순서대로 풀어 둔 것이므로, 그 순서대로 씁니다. versionPlan.others는 같은 소재로 지금 따로 쓰이고 있는 다른 안들이므로, 그 안들이 푸는 고민, 첫 문장 유형·전개와 겹치지 않게 씁니다.
 - 레퍼런스(sources)가 있어도 레퍼런스의 성공 공식을 그대로 따르는 안은 따로 쓰므로, 이 안은 레퍼런스의 짜임을 따르지 않습니다.
 첫 문장의 기준:
 ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
@@ -502,7 +512,7 @@ ${SCRIPT_PRINCIPLES.map(p => `- ${p.name}: ${p.how}`).join('\n')}
 ${CITES}
 - 분량: 이 안은 ${shortLength(true)}
 - placeholders는 수강생이 읽는 글입니다. 수강생 화면에서 이 안의 이름은 versionPlan.name이고 다른 안들의 이름은 versionPlan.others의 name이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
-- 마무리는 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
+- 마무리는 versionPlan.write.action 하나만 부탁하고, 고민이 풀린 그 사람이 그렇게 할 이유가 바로 앞 내용에서 이어지게 씁니다.
 ${ONE_REVIEW}`
 
 const stagePrompts = {
@@ -523,7 +533,9 @@ why는 누가 어떤 마음에 멈추는지 시청자 입장에서 짧은 한 �
   script: `${ASK_RULE}\n'대본' 단계입니다. 첫 문장부터 마무리까지 전체 대본 3안을 만듭니다. 각 안은 그 안의 첫 문장(part hook, 영상 첫 3~5초에 말하는 1~3줄)으로 시작하고, 첫 문장은 고른 썸네일(thumbnail)이 한 약속을 이어받습니다.
 - 레퍼런스(sources.hook 또는 sources.structure)가 있으면 1안은 레퍼런스의 성공 공식을 가장 그대로 따른 안이고, label은 "레퍼런스 공식 그대로"입니다. 레퍼런스 원문을 읽어 시청자에게 같은 일을 하는 문장끼리 구간으로 묶고, 구간의 순서·각 구간이 하는 일과 말의 장치·구간별 분량을 그대로 둔 채, 원문 문장 하나하나의 짜임과 말맛까지 그대로 따르고 그 안의 내용만 이번 소재와 수강생의 사실로 바꿉니다(문장 단위 벤치마킹, 원칙 6). 첫 문장 구간은 sources.hook이 처음 하는 말(original.opening)의 장치와 짜임을, 그 뒤 구간은 sources.structure의 원문(script)과 구간(steps)을 따릅니다(한쪽만 있으면 그 레퍼런스가 처음부터 끝까지의 기준). 썸네일 제목(visualHook)은 첫 문장이 아니므로 첫 문장에 옮기지 않습니다. 1안에서 레퍼런스의 장치가 아래 첫 문장 기준이나 대본 원칙과 부딪히면 레퍼런스를 따릅니다. sources.structure.delivery가 있으면(말 없이 장면으로 보여 주는 레퍼런스) 1안은 그 방식대로 한 줄이 한 장면을 맡게 하고, spoken은 그 장면 위에 띄우거나 짧게 덧붙일 한 문장으로 쓰며 자세한 설명은 캡션으로 넘깁니다.
 - 레퍼런스의 짜임 중 어떤 자리가 수강생만 줄 수 있는 재료(다룰 사례, 결과 수치, 화자의 경험·경력 등)를 요구하는데 brief·topic.facts·answers·attachments에 없으면, 그 재료는 1안이 성립하는 데 꼭 필요한 사실이므로 질문할 수 있을 때 가장 먼저 묻습니다(다른 세부보다 이 재료가 먼저). 묻지 않을 때도 그 자리를 빼거나 다른 일로 바꾸지 않습니다. research의 공개 사실로 그 자리의 일을 해낼 수 있으면 채우고, 없으면 수강생이 채울 [대괄호] 빈칸으로 남기고 그 빈칸을 placeholders에 적습니다. 지어낸 사실보다 빈칸이 낫습니다.
-- 2·3안은 같은 소재를 1안과 다른 첫 문장 유형과 다른 전개로 씁니다. provenFormulas와 storyTemplates에서 이번 소재·약속에 맞는 서로 다른 공식을 골라 안마다 하나씩 적용합니다. 레퍼런스가 없으면 3안 모두 이렇게 서로 다른 공식을 하나씩 적용합니다.
+- 2·3안은 같은 소재를 1안과 다른 첫 문장 유형과 다른 전개로 씁니다. 쓰기 전에 안마다 다음을 먼저 정하고(레퍼런스가 없으면 세 안 모두), 짜임은 거기서 나오게 합니다.
+- ${VERSION_AIM}
+- 공식 고르기: provenFormulas와 storyTemplates에서 이번 소재·약속에 맞는 서로 다른 공식을 골라 안마다 하나씩 적용합니다. 레퍼런스가 없으면 3안 모두 이렇게 서로 다른 공식을 하나씩 적용합니다.
 첫 문장의 기준(1안은 레퍼런스가 우선):
 ${HOOK_PRINCIPLES.map(p => `- ${p}`).join('\n')}
 대본 원칙(1안은 레퍼런스가 우선):
@@ -534,7 +546,7 @@ ${PROVEN_NOTE}
 ${CITES}
 - ${LENGTH_RULE}
 - placeholders는 수강생이 읽는 글입니다. 수강생 화면에는 세 안이 순서대로 A안·B안·C안이라는 이름으로 보이므로, 수강생이 읽는 글에서 안을 부를 때는 그 이름으로 부릅니다.
-- 마무리는 레퍼런스의 마무리 장치를 옮기거나(1안), 이 영상을 저장·공유할 이유가 되는 말로 씁니다.
+- 마무리는 레퍼런스의 마무리 장치를 옮기거나(레퍼런스가 있는 1안), 그 안의 action 하나만 부탁하고 그렇게 할 이유가 바로 앞 내용에서 이어지게 씁니다.
 ${SWIPE_CHECK} 1안을 고칠 때는 구간의 순서와 일은 그대로 두고 그 자리의 말만 고칩니다.`,
   filming: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'촬영·편집' 단계입니다. ${FILMING_RULES}`,
   caption: `${ASK_RULE}\n${SCRIPT_IS_FINAL}\n'캡션' 단계입니다. 인스타 캡션 3안을 만듭니다. 첫 줄은 대본이 여는 이야기를 이어받고(썸네일·첫 문장이 대본과 같은 이야기를 할 때는 그 약속도 함께), 본문은 대본의 핵심을 2~4줄로, 마무리는 저장·댓글을 부르는 이유 한 줄. 대본이 영상 안에서 밝히지 않고 캡션에서 알려 주겠다고 한 것이 있으면 캡션은 그 약속을 지키는 자리입니다: 대본이 미뤄 둔 답을 수강생의 사실과 research로 빠짐없이 적고, 이때는 줄 수를 그 답에 맞춥니다. hashtags는 # 없이 대본의 소재로 5~8개.
@@ -818,7 +830,7 @@ export async function generateStage(deps, session, stage, { onVersion = null, on
     const raw = await providersJson(providers, 'studio-script-plan', `${ask ? `${ASK_RULE}\n` : ''}${versionPlanPrompt(count)}${note ? `\n${note}` : ''}${ask ? '' : `\n${NO_QUESTIONS}`}`, context, versionPlanSchema, shared)
     const asks = ask ? parseAsks(raw) : []
     if (asks.length) return { asks }
-    const versions = (Array.isArray(raw?.versions) ? raw.versions : []).map(v => ({ label: clean(v?.label, 40), formula: clean(v?.formula, 120), opening: clean(v?.opening, 200), flow: clean(v?.flow, 400), why: clean(v?.why, 200) })).filter(v => v.label && v.flow).slice(0, count)
+    const versions = (Array.isArray(raw?.versions) ? raw.versions : []).map(v => ({ viewer: clean(v?.viewer, 300), format: clean(v?.format, 200), proof: clean(v?.proof, 300), action: clean(v?.action, 200), label: clean(v?.label, 40), formula: clean(v?.formula, 120), opening: clean(v?.opening, 200), flow: clean(v?.flow, 400), why: clean(v?.why, 200) })).filter(v => v.label && v.flow).slice(0, count)
     return { versions: versions.length === count ? versions : null }
   }
   // Each version is written, read and (if the read sends it back) written again on its own, all at the same time.
