@@ -202,13 +202,6 @@ function TopicStage({ session, save, onSuggest, onBrief, onPickSaved }) {
 }
 
 // Hints for covers made before 훅ai named the copy principle on each option (newer options carry their own hint).
-const THUMB_KIND = {
-  '심리 차용형': '레퍼런스가 시청자를 붙잡은 심리(긴장·공감·궁금증 등)를 내 주제의 일상 장면으로 옮겼어요',
-  '원본 보존형': '레퍼런스 썸네일의 문장 구조(줄 수·질문/반전 말투)를 그대로 빌려 내 주제로 바꿨어요',
-  '후킹 강화형': '같은 심리를 더 급하게·더 궁금하게 세게 만들었어요',
-  '3단공식 적용형': "'꾸미는 말 + 핵심 단어 + 끝맺는 말' 공식으로 한눈에 읽히게 만들었어요",
-}
-
 // After a chat revision is applied it is the version in use: shown on top, with the original 3 options folded away.
 function AppliedPick({ label, text, sub, summary, open, onToggle, history }) {
   return <section className="st-card st-applied">
@@ -231,7 +224,7 @@ function ThumbnailStage({ session, save, restore }) {
     {applied && <AppliedPick label="썸네일" text={applied.text} summary={applied.summary} open={open} onToggle={() => setOpen(o => !o)} history={history} />}
     {open && <section className="st-card st-stack"><div>{!applied && <div style={{ float: 'right' }}>{history}</div>}<h3>{applied ? '처음 받은 썸네일 3안' : '썸네일 카피 3안'}</h3><p className="st-muted">{applied ? '이 중 하나를 고르면 그 안으로 바뀌어요.' : '영상 커버에 크게 들어갈 제목이에요. 하나를 고르거나 직접 써주세요.'}</p></div>
       <div className="st-options">{t.options.map((o, i) => <button type="button" key={i} className="st-option" aria-pressed={!t.custom && t.chosen === i} onClick={() => { setCustom(''); save({ thumbnail: { chosen: i } }) }}>
-        <div className="st-option-top">{o.label ? <span className="st-pill">{o.label}</span> : <span className="st-pill st-pill-gray">{OPTION_NAME[i]}</span>}{(o.hint || THUMB_KIND[o.label]) && <span className="st-option-hint">{o.hint || THUMB_KIND[o.label]}</span>}<span className="st-option-check"><Check size={16} /></span></div>
+        <div className="st-option-top">{o.label ? <span className="st-pill">{o.label}</span> : <span className="st-pill st-pill-gray">{OPTION_NAME[i]}</span>}<span className="st-option-check"><Check size={16} /></span></div>
         <strong className="st-thumb-text">{o.text}</strong>{o.why && <span className="st-why">{o.why}</span>}</button>)}</div>
       <div className="st-field"><label>직접 쓸게요 <small>적으면 이게 썸네일 카피가 돼요</small></label><input className="st-input" value={custom} onChange={e => { setCustom(e.target.value); debounced(e.target.value) }} placeholder="내가 쓸 썸네일 제목" /></div>
     </section>}

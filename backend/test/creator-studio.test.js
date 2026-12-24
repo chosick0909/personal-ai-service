@@ -330,7 +330,7 @@ test('thumbnail copies are 훅ai\'s own copywriting from the topic: no reference
   const session = { id: 's9', user_id: 'u1', mode: 'single', sources: { hook: { kind: 'reel', id: 'Aaaaa1' } }, brief: '쿠팡 냉동만두', topic: { title: '쿠팡 냉동만두', facts: [], category: '요리' }, placeholders: [] }
   let seen = '', input = null
   const deps = { db, makeProviders: () => ({ json: async (_op, instructions, context) => { seen = instructions; input = context
-    return { questions: [], check: { referenceTraces: [], unprovidedFacts: [] }, plan: { reader: '퇴근 후 저녁이 급한 사람', promise: '5분 저녁 해결' }, options: [{ label: '내 얘기 장면', text: 'a', why: 'w' }, { label: '결과 약속', text: 'b', why: 'w' }, { label: '없는 원칙', text: 'c', why: 'w' }], placeholders: [] } } }) }
+    return { questions: [], check: { referenceTraces: [], unprovidedFacts: [] }, plan: { purpose: 'p' }, options: [{ reader: '퇴근 후 저녁이 급한 사람', stop: '차리기 귀찮음', promise: '5분 저녁 해결', label: '내 얘기 장면', text: 'a', why: 'w' }, { label: '결과 약속', text: 'b', why: 'w' }, { label: '없는 원칙', text: 'c', why: 'w' }], placeholders: [] } } }) }
   db.tables.creator_success_reels.set('C1', { shortcode: 'C1', recommended: true, cover_title: '다른 분야 커버', category: '살림' })
   db.tables.creator_success_reels.set('C2', { shortcode: 'C2', recommended: true, cover_title: '같은 분야 커버', category: '요리' })
   db.tables.creator_success_reels.set('C3', { shortcode: 'C3', recommended: false, cover_title: '추천 아님', category: '요리' })
@@ -342,7 +342,9 @@ test('thumbnail copies are 훅ai\'s own copywriting from the topic: no reference
   for (const word of ['냉동만두', '방송사고', '쇼호스트', '완판', '선크림']) assert.ok(!seen.includes(word), word)
   assert.deepEqual(value.options.map(o => o.label), ['내 얘기 장면', '결과 약속', ''])
   assert.ok(value.options[0].hint && value.options[2].hint === '')
-  assert.deepEqual(value.plan, { terms: [], purpose: '', reader: '퇴근 후 저녁이 급한 사람', promise: '5분 저녁 해결' })
+  // Each cover has its own viewer, its own reason to stop and its own promise.
+  assert.deepEqual([value.options[0].reader, value.options[0].stop, value.options[0].promise], ['퇴근 후 저녁이 급한 사람', '차리기 귀찮음', '5분 저녁 해결'])
+  assert.deepEqual(value.plan, { terms: [], purpose: 'p' })
 })
 
 test('with a reference whose cover picture has a title, thumbnail A follows that title\'s build and tone; a cover with nothing written, or A not written as one, follows principles', async () => {
@@ -754,7 +756,7 @@ test('a script line that tells the viewer nothing new is named by an independent
   // (With a reference too short to follow sentence by sentence, the versions are written in one call and that call is read.)
   db.tables.creator_success_reels.get('Aaaaa1').analysis = { ...analysis, transcript: { korean: '오늘도 잘 먹었습니다', source: 'audio' } }
   const session = { id: 's1', user_id: 'u1', mode: 'single', sources: { structure: { kind: 'reel', id: 'Aaaaa1' } }, brief: 'b', topic: { title: '꾸준히 버는 사람들의 특징', facts: [], category: '부업', research: { subject: '', facts: [], viewerQuestions: [], avoid: [], sources: [] }, categoryChecked: true },
-    thumbnail: { options: [{ text: 'x' }], chosen: 0, plan: { terms: [], purpose: 'p', reader: '부업을 시작한 사람', promise: '꾸준히 버는 사람들이 실제로 하는 일' } }, placeholders: [] }
+    thumbnail: { options: [{ text: 'x', promise: '다른 안의 약속' }, { text: 'y', promise: '꾸준히 버는 사람들이 실제로 하는 일' }], chosen: 1, plan: { terms: [], purpose: 'p' } }, placeholders: [] }
   const { value } = await generateStage(deps, session, 'script')
   assert.deepEqual(calls.map(c => c.op), ['studio-script', 'studio-script-content', 'studio-script'])
   assert.equal(calls[1].input.promise, '꾸준히 버는 사람들이 실제로 하는 일', 'the read judges the lines against what the reel promised its viewer')
