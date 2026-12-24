@@ -111,7 +111,7 @@ export default function ProfileMaker({ embedded = false, onPlan }) {
         </div>
         {error && <p className="pm-error">{error}</p>}
         <div className="pm-composer-foot">
-          <p className="st-muted st-small">적은 사실만 씁니다. 연차·숫자·성과는 적어 주셔야 들어가요.{quotaText && <><br /><b>{quotaText}</b></>}</p>
+          <p className="st-muted st-small">적은 사실만 씁니다. 연차·숫자·성과는 적어 주셔야 들어가요.<br />적은 내용과 결과는 더 나은 카피를 위해 저장돼요.{quotaText && <><br /><b>{quotaText}</b></>}</p>
           <button type="button" className="st-btn st-btn-primary st-btn-lg" disabled={!ready} onClick={make}><Wand2 size={20} />프로필 만들기</button>
         </div>
       </section>}

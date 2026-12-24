@@ -117,3 +117,23 @@ test('before it opens, only the listed accounts get it; visitors and other accou
     assert.equal(r.status, 404); assert.equal((await r.json()).error.code, 'PROFILE_NOT_OPEN')
   } finally { await close() }
 })
+
+test('every result is kept with its input; a visitor is kept without a user or address; a failed save never costs the result', async () => {
+  const rows = []; let broken = false
+  const db = { from: table => ({ insert: async row => { if (broken) return { error: new Error('db down') }; rows.push({ table, ...row }); return { error: null } } }) }
+  const value = { field: '살림', profiles: [{ name: 'a' }], titles: [], limits: {} }
+  const env = { ANTHROPIC_API_KEY: 'k', PROFILE_MAKER_GUEST_PER_DAY: '5', CREATOR_PROFILE_MAKER_IDS: 'all' }
+  const guest = await serve({ redis: memoryRedis(), db, make: async () => value, env, isMember: async () => false })
+  const member = await serve({ redis: memoryRedis(), db, make: async () => value, env, isMember: async () => true })
+  try {
+    assert.equal((await post(guest.url, { ...body, secret: 'x' })).status, 200)
+    assert.deepEqual(rows, [{ table: 'creator_profile_results', user_id: null, input: body, result: value }])
+    assert.ok(!JSON.stringify(rows).includes('5.5.5.5'))
+    assert.equal((await post(member.url, body)).status, 200)
+    assert.equal(rows.length, 2)
+    broken = true
+    const r = await post(guest.url, body)
+    assert.equal(r.status, 200); assert.equal((await r.json()).field, '살림')
+    assert.equal(rows.length, 2)
+  } finally { await guest.close(); await member.close() }
+})

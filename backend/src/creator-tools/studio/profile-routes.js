@@ -45,6 +45,15 @@ async function studioMember(db, userId) {
   return !(await profileOnlyFor(db, userId).catch(() => true))
 }
 
+// Every result is kept with what was written in, so the copy can be reviewed later (지영 2026-12-24).  A visitor without
+// an account is kept without a user or address.  A failed save is logged and never takes the result from its maker.
+async function keepResult(db, userId, input, result) {
+  try {
+    const { error } = await db.from('creator_profile_results').insert({ user_id: userId || null, input, result })
+    if (error) throw error
+  } catch (error) { console.error('[profile-maker] result not saved:', error?.message || error) }
+}
+
 export function createProfileMakerRouter({ redis: givenRedis, db: givenDb, make = makeProfile, env = process.env, isMember = studioMember } = {}) {
   const router = Router()
   // How many uses are left today, for the page to show before anyone writes.
@@ -66,6 +75,7 @@ export function createProfileMakerRouter({ redis: givenRedis, db: givenDb, make 
     const db = givenDb || database()
     if (await isMember(db, userId)) {
       const value = await make({ db, makeProviders: signal => createProviders({ db, redis: r, job: { id: null, user_id: userId }, signal }) }, input)
+      await keepResult(db, userId, input, value)
       return res.json({ ...value, left: null, unlimited: true })
     }
     const mine = `hookai:profile:${today}:${userId ? `u:${userId}` : `ip:${hash(visitorAddress(req))}`}`, all = `hookai:profile:${today}:all`
@@ -80,6 +90,7 @@ export function createProfileMakerRouter({ redis: givenRedis, db: givenDb, make 
     }
     try {
       const value = await make({ db, makeProviders: signal => createProviders({ db, redis: r, job: { id: null, user_id: userId }, signal }) }, input)
+      await keepResult(db, userId, input, value)
       res.json({ ...value, left: Math.max(0, (userId ? limits.member : limits.guest) - used) })
     } catch (error) { await giveBack(); throw error }
   }))
