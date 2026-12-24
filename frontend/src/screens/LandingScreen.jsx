@@ -29,14 +29,6 @@ const ICON_PATHS = {
       <path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" />
     </>
   ),
-  users: (
-    <>
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5" />
-      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
-      <path d="M18.5 13.9c1.8.9 3 2.9 3 5.1" />
-    </>
-  ),
   link: (
     <>
       <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" />
@@ -51,10 +43,11 @@ const ICON_PATHS = {
       <path d="M8.6 16.4 20 6" />
     </>
   ),
-  review: (
+  flame: <path d="M12 3c.5 3.2 5.5 5.2 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2 .9-3.5 2-4.500.3 1.4 1 2.2 1.9 2.5C10 8.5 10.3 5.4 12 3z" />,
+  camera: (
     <>
-      <path d="M4 5h16v11H9l-5 4z" />
-      <path d="m8.5 10.5 2.5 2.5 4.5-4.5" />
+      <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+      <path d="m15.5 10.5 5.5-3v9l-5.5-3" />
     </>
   ),
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
@@ -90,8 +83,8 @@ const AFTER = ['왜 터졌는지 문장마다 짚어줘요', '바로 찍을 기�
 
 const FEATURES = [
   ['layers', '바로 나오는 기획안 3개', '방향이 다른 세 가지 안 중 마음에 드는 걸 골라요.'],
-  ['chat', '채팅으로 고치는 코파일럿', '"훅만 더 세게" 한마디면 바뀐 부분만 보여줘요.'],
-  ['bulb', '주제만 있어도 기획', '주제만 적어도 세 가지 방향의 대본이 나와요.'],
+  ['chat', '말하면 고쳐 주는 훅ai', '"훅만 더 세게" 한마디면 훅ai가 바로 고쳐 줘요.'],
+  ['bulb', '주제가 없어도 기획', '훅ai와 대화하며 지금 찍을 주제부터 같이 찾아요.'],
 ]
 
 const FORMULA = [
@@ -102,21 +95,33 @@ const FORMULA = [
 ]
 
 const STEPS = [
-  ['영상 넣기', '눈여겨본 릴스 영상이나 대본을 올리기만 하세요.'],
+  ['영상 넣기', '눈여겨본 릴스 링크를 넣거나, 매일 모이는 터진 영상에서 고르세요.'],
   ['공식 확인하기', '훅·구조·심리, 터진 이유를 공식으로 보여드려요.'],
-  ['골라서 다듬기', 'A/B/C 중 고르고, 채팅으로 수정을 요청하세요.'],
+  ['골라서 다듬기', 'A/B/C 중 고르고, 고칠 점은 훅ai에게 말로 부탁하세요.'],
 ]
 
 const STUDIO_FEATURES = [
-  ['users', '비슷한 계정 추천', '내 주제와 닮은 계정을 추천 이유와 함께'],
-  ['link', '링크로 후킹 분석', '해외 영상도 원문·한국어 해석과 잘 된 이유까지'],
-  ['scissors', '자막·컷편집', '자동 자막에, 지울 구간은 미리 보고 확정'],
-  ['review', '영상·캡션 피드백', '올리기 전에 고칠 곳을 구간별로 짚어줘요'],
+  ['flame', '영감 찾기', '50만 조회를 넘긴 최신 영상이 매일 쌓여요'],
+  ['link', '레퍼런스 분석', '첫 문장부터 캡션까지 왜 터졌는지 정리해요'],
+  ['camera', '촬영·편집 기획', '대본에 맞춘 장면표와 편집 방법을 짜 줘요'],
+  ['scissors', '영상 편집', '찍은 영상의 컷 편집과 자막까지 끝내요'],
 ]
 
-const STUDIO_STICKERS = ['계정 추천', '링크 분석', '자막·컷편집', '영상 피드백']
+const STUDIO_STICKERS = ['영감 찾기', '대본', '촬영·편집', '캡션']
 
-const HERO_POINTS = ['히트 공식 분석', 'A/B/C 대본 3개', '채팅으로 수정']
+const HERO_POINTS = ['히트 공식 분석', 'A/B/C 대본 3개', '촬영·편집·캡션까지']
+
+const SCRIPT_LINES = ['토너, 화장솜으로 닦고 계시죠? 오늘부터 그거 하지 마세요.', '반은 화장솜이 다 먹어요. 손바닥에 덜어서 세 번만 꾹꾹 눌러주세요.', '내일 아침 화장 먹는 게 달라요.', '까먹기 전에 저장! 해보고 댓글로 후기 알려주세요.']
+
+// 프로필 만들기 example: a made-up account, labelled as an example on the page.
+const PROFILE_GETS = ['팔로우를 부르는 프로필 3안', '줄마다 왜 이렇게 썼는지', '먼저 올릴 콘텐츠 제목 3개']
+const PROFILE_NAME = '집밥쌤 | 퇴근 후 30분 집밥'
+const PROFILE_LINES = ['👩‍🍳 아이 둘 키우는 8년 차 영양사', '🍚 퇴근하고 30분이면 차리는 저녁', '🥦 냉장고 재료로 만드는 아이 식단', '📌 오늘 저녁 메뉴, 여기서 고르세요']
+const PROFILE_WHYS = [
+  ['이름', '부르는 이름 옆에 사람들이 검색하는 말을 붙였어요.'],
+  ['1줄', '누가 알려 주는지부터 보여서 첫눈에 믿음이 가요.'],
+  ['4줄', '매일 하는 고민을 건드려 팔로우할 이유로 끝나요.'],
+]
 
 function Eyebrow({ children, light }) {
   return (
@@ -132,6 +137,7 @@ function Eyebrow({ children, light }) {
 export default function LandingScreen() {
   const { isLoggedIn, logout } = useAppState()
   const startHref = isLoggedIn ? '/studio' : '/login?next=%2Fstudio'
+  const startLabel = isLoggedIn ? '스튜디오로 가기' : '훅ai 시작하기'
 
   return (
     <main
@@ -202,29 +208,29 @@ export default function LandingScreen() {
             <p style={{ margin: '28px 0 0', fontSize: 'clamp(17px, 1.6vw, 20px)', lineHeight: 1.7, color: '#BDB7D0' }}>
               잘 된 영상이 왜 터졌는지 공식을 뽑아,
               <br />
-              내 이야기로 바로 찍을 기획안 3개를 만들어 드려요.
+              내 이야기로 바로 찍을 기획안을 만들어 드려요.
             </p>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
               <a
-                href={startHref}
+                href="/profile"
                 className="inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-7 text-[17px] font-extrabold"
                 style={{ background: 'linear-gradient(90deg, #8D5CFF 0%, #6A2BF5 100%)', color: '#FFFFFF', boxShadow: '0 14px 36px rgba(122,77,255,0.45)' }}
               >
-                무료로 대본 만들기
+                무료로 내 프로필 만들기
                 <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M4 10h11M11 5.5 15.5 10 11 14.5" />
                 </svg>
               </a>
               <a
-                href="/recommend"
+                href={startHref}
                 className="inline-flex h-14 items-center justify-center whitespace-nowrap rounded-xl px-7 text-[17px] font-bold"
                 style={{ border: '1px solid rgba(255,255,255,0.22)', background: 'rgba(255,255,255,0.05)', color: '#FFFFFF' }}
               >
-                내 콘텐츠 방향 추천받기
+                {startLabel}
               </a>
             </div>
             <p style={{ margin: '16px 0 0', fontSize: 14, color: '#8F89A6' }}>
-              신용카드 없이 무료로 시작 ·{' '}
+              프로필 만들기는 가입 없이 무료 ·{' '}
               <a
                 href="/purchase"
                 onClick={() => setPostAuthRedirectPath('/purchase')}
@@ -260,36 +266,90 @@ export default function LandingScreen() {
                   <p style={{ margin: 0, fontSize: 13, fontWeight: 800, color: '#FFFFFF' }}>
                     C안 <span style={{ color: '#9C93B8', fontWeight: 600 }}>후킹형</span>
                   </p>
-                  <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#B9A2FF' }}>30초</p>
+                  <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#B9A2FF' }}>예상 21초</p>
                 </div>
-                <div style={{ borderRadius: 12, background: '#2A1640', padding: '12px 14px' }}>
-                  <p style={{ margin: '0 0 4px', fontSize: 10, fontWeight: 800, letterSpacing: '0.14em', color: '#F2A7C3' }}>HOOK</p>
-                  <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, fontWeight: 600, color: '#FFFFFF' }}>
-                    토너, 화장솜으로 닦고 계시죠? 오늘부터 그거 하지 마세요.
+                {SCRIPT_LINES.map((line, index) => (
+                  <p
+                    key={line}
+                    style={{ margin: 0, borderRadius: 12, padding: '12px 14px', fontSize: 14, lineHeight: 1.6, background: index ? '#201D2E' : '#35217A', color: index ? '#D5D0E6' : '#FFFFFF', fontWeight: index ? 500 : 700 }}
+                  >
+                    {line}
                   </p>
-                </div>
-                <div style={{ borderRadius: 12, background: '#1E1B33', padding: '12px 14px' }}>
-                  <p style={{ margin: '0 0 4px', fontSize: 10, fontWeight: 800, letterSpacing: '0.14em', color: '#A9B8FF' }}>BODY</p>
-                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: '#D5D0E6' }}>
-                    반은 화장솜이 다 먹어요. 손바닥에 덜어서 세 번만 꾹꾹 눌러주세요. 내일 아침 화장 먹는 게 달라요.
-                  </p>
-                </div>
-                <div style={{ borderRadius: 12, background: '#182624', padding: '12px 14px' }}>
-                  <p style={{ margin: '0 0 4px', fontSize: 10, fontWeight: 800, letterSpacing: '0.14em', color: '#9FE0C2' }}>CTA</p>
-                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: '#D5D0E6' }}>까먹기 전에 저장! 해보고 댓글로 후기 알려주세요.</p>
-                </div>
+                ))}
               </div>
             </div>
             <div
               className="relative z-10 -mt-4 self-end lg:absolute lg:-bottom-8 lg:-right-8 lg:mt-0"
               style={{ padding: '12px 16px', borderRadius: 14, background: '#7A4DFF', color: '#FFFFFF', textAlign: 'left', transform: 'rotate(5deg)', boxShadow: '0 16px 40px rgba(10,0,40,0.45)' }}
             >
-              <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#E5D8FF' }}>채팅으로 수정</p>
+              <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#E5D8FF' }}>훅ai에게 말하기</p>
               <p style={{ margin: '3px 0 0', fontSize: 15, fontWeight: 800 }}>"훅만 더 짧게 해줘"</p>
             </div>
           </div>
         </section>
       </div>
+
+      <section className="px-6 py-24 md:py-28" style={{ background: '#F4F0FF', color: '#1E1B2E' }}>
+        <div className="mx-auto grid max-w-[1160px] items-center gap-12 lg:grid-cols-[1fr_1.05fr] lg:gap-16">
+          <div>
+            <p className="m-0 inline-flex rounded-full px-3.5 py-1.5 text-[13px] font-extrabold" style={{ background: '#6A2BF5', color: '#FFFFFF' }}>
+              가입 없이 하루 3번 무료
+            </p>
+            <h2 style={{ margin: '18px 0 0', fontSize: 'clamp(30px, 3.8vw, 46px)', lineHeight: 1.25, fontWeight: 900, letterSpacing: '-0.045em' }}>
+              보자마자 팔로우하게 되는
+              <br />
+              <span style={{ color: '#6A2BF5' }}>인스타 프로필부터</span>
+            </h2>
+            <p style={{ margin: '16px 0 0', fontSize: 17, lineHeight: 1.7, color: '#5A5670' }}>
+              나를 소개하는 말과 올리는 콘텐츠만 적어 주세요. 50만 조회를 넘긴 계정들의 프로필을 분야별로 학습한 훅ai가 써 드려요.
+            </p>
+            <ul className="m-0 mt-7 flex list-none flex-col gap-3 p-0">
+              {PROFILE_GETS.map((item) => (
+                <li key={item} className="flex items-center gap-3 text-[17px] font-bold">
+                  <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full" style={{ background: '#E2D6FF' }}>
+                    <Icon name="check" size={15} color="#6A2BF5" strokeWidth={2.8} />
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <a
+              href="/profile"
+              className="mt-9 flex h-14 items-center justify-center gap-2 rounded-xl px-7 text-[17px] font-extrabold sm:inline-flex"
+              style={{ background: '#6A2BF5', color: '#FFFFFF', boxShadow: '0 14px 32px rgba(106,43,245,0.28)' }}
+            >
+              내 프로필 만들어 보기
+            </a>
+          </div>
+          <div className="rounded-[28px] p-5 md:p-7" style={{ background: '#FFFFFF', border: '1px solid #E4DAFF', boxShadow: '0 24px 60px rgba(90,40,200,0.14)' }}>
+            <div className="flex items-center gap-5">
+              <span
+                aria-hidden="true"
+                className="flex h-[72px] w-[72px] flex-none items-center justify-center rounded-full text-[26px] font-extrabold"
+                style={{ background: 'linear-gradient(135deg, #7C5CFF, #E070C8)', color: '#FFFFFF', boxShadow: '0 0 0 3px #FFFFFF, 0 0 0 5px #E070C8' }}
+              >
+                집
+              </span>
+              <p className="m-0 min-w-0 flex-1 text-[17px] font-extrabold leading-snug">{PROFILE_NAME}</p>
+              <span className="flex-none self-start rounded-md px-2 py-1 text-[12px] font-bold" style={{ background: '#F1EEF8', color: '#6F6A85' }}>예시</span>
+            </div>
+            <div className="mt-4 text-[16px] leading-[1.7]">
+              {PROFILE_LINES.map((line) => <p key={line} className="m-0">{line}</p>)}
+            </div>
+            <div className="mt-6 rounded-2xl p-5" style={{ background: '#F7F4FF' }}>
+              <p className="m-0 text-[14px] font-extrabold" style={{ color: '#6A2BF5' }}>왜 이렇게 썼냐면요</p>
+              <ul className="m-0 mt-3 flex list-none flex-col gap-3 p-0">
+                {PROFILE_WHYS.map(([mark, why]) => (
+                  <li key={mark} className="flex items-start gap-3 text-[15px] leading-[1.6]" style={{ color: '#4A4560' }}>
+                    <span className="w-[42px] flex-none rounded-md py-0.5 text-center text-[12px] font-extrabold" style={{ background: '#E2D6FF', color: '#5A24D6' }}>{mark}</span>
+                    {why}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section className="relative px-6 py-24 md:py-28" style={{ background: '#16151D' }}>
         <div className="mx-auto max-w-[1160px]">
@@ -333,7 +393,7 @@ export default function LandingScreen() {
                 className="absolute -top-4 right-6 m-0 rounded-full px-3.5 py-1.5 text-[13px] font-extrabold"
                 style={{ background: '#FFFFFF', color: '#4A1FB8', transform: 'rotate(4deg)' }}
               >
-                훅AI로 쓰면
+                훅ai로 쓰면
               </p>
               <ul className="m-0 flex list-none flex-col gap-4 p-0">
                 {AFTER.map((item) => (
@@ -427,9 +487,9 @@ export default function LandingScreen() {
           <div>
             <p className="m-0 flex items-center gap-2 text-[14px] font-bold" style={{ color: '#3A3550' }}>
               <span className="rounded-md px-2 py-0.5 text-[12px] font-extrabold tracking-[0.06em]" style={{ background: '#6A2BF5', color: '#FFFFFF' }}>
-                NEW
+                훅ai
               </span>
-              크리에이터스튜디오
+              크리에이터 스튜디오
             </p>
             <h2 style={{ margin: '16px 0 0', fontSize: 'clamp(30px, 3.8vw, 46px)', lineHeight: 1.25, fontWeight: 900, letterSpacing: '-0.045em' }}>
               찍기 전부터
@@ -437,7 +497,7 @@ export default function LandingScreen() {
               <span style={{ color: '#6A2BF5' }}>올리기 전까지</span>
             </h2>
             <p style={{ margin: '16px 0 0', fontSize: 17, lineHeight: 1.7, color: '#5A5670' }}>
-              계정 추천부터 자막·컷편집, 올리기 전 피드백까지 한곳에서 끝내요.
+              터진 영상 찾기부터 대본, 촬영·편집, 캡션까지 한곳에서 끝내요.
             </p>
             <div aria-hidden="true" className="mt-8 flex flex-wrap gap-2.5">
               {STUDIO_STICKERS.map((label) => (
@@ -447,7 +507,7 @@ export default function LandingScreen() {
               ))}
             </div>
             <a href="/studio" className="mt-8 inline-flex items-center gap-2 text-[16px] font-extrabold" style={{ color: '#6A2BF5' }}>
-              크리에이터스튜디오 보기
+              크리에이터 스튜디오 보기
               <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 10h11M11 5.5 15.5 10 11 14.5" />
               </svg>
@@ -478,7 +538,7 @@ export default function LandingScreen() {
           style={{ background: 'linear-gradient(120deg, #8558FF 0%, #6A2BF5 50%, #4A1FB8 100%)', boxShadow: '0 30px 70px rgba(90,40,200,0.3)' }}
         >
           <div className="relative">
-            <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#E5D8FF' }}>숏폼 대본 플랫폼 훅AI</p>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#E5D8FF' }}>숏폼 성공 기획 AI 훅ai</p>
             <h2 style={{ margin: '10px 0 0', fontSize: 'clamp(28px, 3.4vw, 42px)', lineHeight: 1.3, fontWeight: 900, letterSpacing: '-0.045em', color: '#FFFFFF' }}>
               릴스 하나 넣으면,
               <br />
@@ -487,18 +547,18 @@ export default function LandingScreen() {
           </div>
           <div className="relative flex flex-col gap-3 sm:flex-row md:flex-col lg:flex-row [&_a]:whitespace-nowrap">
             <a
-              href={startHref}
+              href="/profile"
               className="inline-flex h-14 items-center justify-center rounded-xl px-7 text-[17px] font-extrabold"
               style={{ background: '#FFFFFF', color: '#4A1FB8' }}
             >
-              무료로 대본 만들기
+              무료로 내 프로필 만들기
             </a>
             <a
-              href="/recommend"
+              href={startHref}
               className="inline-flex h-14 items-center justify-center rounded-xl px-7 text-[17px] font-bold"
               style={{ border: '1px solid rgba(255,255,255,0.5)', color: '#FFFFFF' }}
             >
-              내 콘텐츠 방향 추천받기
+              {startLabel}
             </a>
           </div>
         </div>
